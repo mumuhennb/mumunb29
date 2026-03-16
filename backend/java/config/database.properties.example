@@ -1,0 +1,4 @@
+db.driver=com.mysql.cj.jdbc.Driver
+db.url=jdbc:mysql://127.0.0.1:3306/2969925?useSSL=false&characterEncoding=utf8&serverTimezone=Asia/Shanghai
+db.username=2969925
+db.password=2969925

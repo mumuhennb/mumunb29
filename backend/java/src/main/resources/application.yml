@@ -1,0 +1,48 @@
+server:
+  port: 8080
+  tomcat:
+    max-http-form-post-size: 10MB
+
+spring:
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${DB_HOST:127.0.0.1}:${DB_PORT:3306}/${DB_NAME:2969925}?useUnicode=true&characterEncoding=UTF-8&connectionCollation=utf8mb4_unicode_ci&serverTimezone=Asia/Shanghai&useSSL=false
+    username: ${DB_USER:2969925}
+    password: ${DB_PASS:2969925}
+    hikari:
+      # Do not fail whole application startup when DB is temporarily unavailable.
+      initialization-fail-timeout: -1
+      # Keep Hikari lifetime below MySQL idle-kill window to avoid "No operations allowed after connection closed"
+      max-lifetime: 540000
+      idle-timeout: 300000
+      keepalive-time: 240000
+      connection-timeout: 10000
+      validation-timeout: 3000
+      minimum-idle: 2
+      maximum-pool-size: 20
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      database: ${REDIS_DB:0}
+      password: ${REDIS_PASSWORD:}
+      timeout: 3s
+  jackson:
+    time-zone: Asia/Shanghai
+  servlet:
+    encoding:
+      charset: UTF-8
+      enabled: true
+      force: true
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 10MB
+
+logging:
+  charset:
+    console: UTF-8
+    file: UTF-8
+  level:
+    root: info
+    com.qingka.minimal: info
+    io.lettuce.core.protocol.ConnectionWatchdog: error

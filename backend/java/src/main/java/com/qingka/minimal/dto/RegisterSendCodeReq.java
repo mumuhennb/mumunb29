@@ -1,0 +1,14 @@
+package com.qingka.minimal.dto;
+
+public class RegisterSendCodeReq {
+    private String user;
+
+    public String getUser() {
+        return user;
+    }
+
+    public void setUser(String user) {
+        this.user = user;
+    }
+}
+

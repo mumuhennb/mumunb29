@@ -1,0 +1,48 @@
+﻿import { AppRouteRecord } from '@/types/router'
+import { router } from '@/router'
+
+const isExternalPath = (path: string): boolean => /^https?:\/\//.test(path)
+
+const toAbsolutePath = (path?: string): string => {
+  if (!path) return ''
+  if (isExternalPath(path) || path.startsWith('/outside/iframe/')) return path
+  return path.startsWith('/') ? path : `/${path}`
+}
+
+const pushByPath = (path?: string) => {
+  const targetPath = toAbsolutePath(path)
+  if (!targetPath) return
+  void router.push(targetPath)
+}
+
+export const openExternalLink = (link: string) => {
+  window.open(link, '_blank')
+}
+
+export const handleMenuJump = (item: AppRouteRecord, jumpToFirst: boolean = false) => {
+  const { link, isIframe } = item.meta
+  if (link && !isIframe) {
+    return openExternalLink(link)
+  }
+
+  if (!jumpToFirst || !item.children?.length) {
+    return pushByPath(item.path)
+  }
+
+  const findFirstLeafMenu = (items: AppRouteRecord[]): AppRouteRecord => {
+    for (const child of items) {
+      if (!child.meta.isHide) {
+        return child.children?.length ? findFirstLeafMenu(child.children) : child
+      }
+    }
+    return items[0]
+  }
+
+  const firstChild = findFirstLeafMenu(item.children)
+
+  if (firstChild.meta?.link) {
+    return openExternalLink(firstChild.meta.link)
+  }
+
+  pushByPath(firstChild.path || item.path)
+}
