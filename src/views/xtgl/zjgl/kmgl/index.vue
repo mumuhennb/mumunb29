@@ -1,12 +1,61 @@
 <template>
   <div class="kmgl-page" v-loading="tableLoading">
-    <ElCard shadow="never" class="search-card">
-      <ElAlert type="info" :closable="false" show-icon>
-        卡密管理：仅超级管理员（UID=1）可操作。支持生成、编辑、删除、设为已使用。
-      </ElAlert>
+    <ElCard v-show="showSearchBar" shadow="never" class="search-card">
+      <ElForm inline class="search-form">
+        <ElFormItem label="卡号">
+          <ElInput
+            v-model.trim="query.code"
+            class="search-input"
+            placeholder="请输入卡号"
+            clearable
+            @keyup.enter="handleSearch"
+          />
+        </ElFormItem>
+        <ElFormItem label="使用者">
+          <ElInput
+            v-model.trim="query.user"
+            class="search-input"
+            placeholder="请输入使用者"
+            clearable
+            @keyup.enter="handleSearch"
+          />
+        </ElFormItem>
+        <ElFormItem label="金额">
+          <ElInput
+            v-model.trim="query.price"
+            class="search-price"
+            placeholder="请输入金额"
+            clearable
+            @keyup.enter="handleSearch"
+          />
+        </ElFormItem>
+        <ElFormItem label="状态">
+          <ElSelect v-model="query.status" class="search-status">
+            <ElOption label="全部" value="" />
+            <ElOption label="未使用" value="1" />
+            <ElOption label="已使用" value="0" />
+          </ElSelect>
+        </ElFormItem>
+        <ElFormItem>
+          <ElSpace wrap>
+            <ElButton type="primary" @click="handleSearch">
+              <ArtSvgIcon icon="ri:search-line" class="mr-1" />
+              查询
+            </ElButton>
+            <ElButton @click="handleReset">
+              <ArtSvgIcon icon="ri:restart-line" class="mr-1" />
+              重置
+            </ElButton>
+          </ElSpace>
+        </ElFormItem>
+      </ElForm>
     </ElCard>
 
-    <ElCard shadow="never" class="table-card art-table-card kmgl-table-card">
+    <ElCard
+      shadow="never"
+      class="table-card art-table-card kmgl-table-card"
+      :style="{ 'margin-top': showSearchBar ? '12px' : '0' }"
+    >
       <template #header>
         <div class="table-header">
           <h3 class="table-title">卡密管理</h3>
@@ -16,23 +65,33 @@
 
       <ArtTableHeader
         v-model:columns="columnChecks"
+        v-model:showSearchBar="showSearchBar"
         :loading="tableLoading"
-        layout="refresh,size,fullscreen,columns,settings"
+        layout="search,refresh,size,fullscreen,columns,settings"
         fullClass="kmgl-table-card"
         @refresh="handleRefresh"
       >
         <template #left>
           <ElSpace wrap class="toolbar-action-space">
-            <ElButton type="primary" :icon="Plus" @click="openCreateDialog">生成卡密</ElButton>
-            <ElButton
-              type="danger"
-              plain
-              :icon="Delete"
-              :disabled="selectedRows.length === 0"
-              @click="handleBatchDelete"
-            >
-              批量删除 ({{ selectedRows.length }})
+            <ElButton type="primary" @click="openCreateDialog">
+              <ArtSvgIcon icon="ri:add-circle-line" class="mr-1" />
+              生成卡密
             </ElButton>
+            <ElButton :disabled="!hasSelectedRows" @click="handleCopySelectedCodes">
+              <ArtSvgIcon icon="ri:file-copy-line" class="mr-1" />
+              复制已选
+            </ElButton>
+            <ElButton :disabled="!hasSelectedRows" @click="handleExportSelectedCodes">
+              <ArtSvgIcon icon="ri:download-2-line" class="mr-1" />
+              导出已选
+            </ElButton>
+            <ElButton type="danger" plain :disabled="!hasSelectedRows" @click="handleBatchDelete">
+              <ArtSvgIcon icon="ri:delete-bin-6-line" class="mr-1" />
+              批量删除
+            </ElButton>
+            <ElTag v-if="hasSelectedRows" type="info" effect="plain"
+              >已选 {{ selectedRows.length }} 条</ElTag
+            >
           </ElSpace>
         </template>
       </ArtTableHeader>
@@ -59,6 +118,7 @@
               size="small"
               @click="handleMarkUsed(row)"
             >
+              <ArtSvgIcon icon="ri:checkbox-circle-line" class="mr-1" />
               设为已使用
             </ElButton>
           </div>
@@ -159,7 +219,6 @@
 </template>
 
 <script setup lang="ts">
-  import { Delete, Plus } from '@element-plus/icons-vue'
   import { ElMessage, ElMessageBox } from 'element-plus'
   import type { FormInstance, FormRules } from 'element-plus'
   import type { ColumnOption } from '@/types/component'
@@ -184,14 +243,29 @@
     status: 0 | 1 | 2
   }
 
+  interface KmglSearchQuery {
+    code: string
+    user: string
+    price: string
+    status: '' | '0' | '1'
+  }
+
   const tableLoading = ref(false)
   const submitLoading = ref(false)
+  const showSearchBar = ref(false)
   const list = ref<KmglItem[]>([])
   const selectedRows = ref<KmglItem[]>([])
 
+  const query = reactive<KmglSearchQuery>({
+    code: '',
+    user: '',
+    price: '',
+    status: ''
+  })
+
   const pagination = reactive({
     current: 1,
-    size: 25,
+    size: 10,
     total: 0
   })
 
@@ -207,11 +281,11 @@
     },
     { type: 'globalIndex', label: '序号', width: 70, disabled: true },
     { prop: 'id', label: 'ID', width: 90, align: 'center' },
-    { prop: 'code', label: '卡号', minWidth: 220 },
+    { prop: 'code', label: '卡号', minWidth: 240 },
     { prop: 'price', label: '金额', width: 100, align: 'center' },
-    { prop: 'status', label: '状态', width: 180, useSlot: true, align: 'center' },
+    { prop: 'status', label: '状态', width: 190, useSlot: true, align: 'center' },
     { prop: 'codeKey', label: '加密密钥', minWidth: 150 },
-    { prop: 'user', label: '使用者', width: 110, align: 'center' },
+    { prop: 'user', label: '使用者', width: 120, align: 'center' },
     { prop: 'useTime', label: '使用时间', width: 170, align: 'center' },
     { prop: 'addTime', label: '生成时间', width: 170, align: 'center' },
     { prop: 'expireAt', label: '过期时间', width: 170, useSlot: true, align: 'center' },
@@ -225,6 +299,7 @@
       return visible !== false
     })
   )
+  const hasSelectedRows = computed(() => selectedRows.value.length > 0)
 
   const dialogVisible = ref(false)
   const isEdit = ref(false)
@@ -250,14 +325,16 @@
   })
 
   async function loadList(resetPage = false) {
-    if (resetPage) {
-      pagination.current = 1
-    }
+    if (resetPage) pagination.current = 1
     tableLoading.value = true
     try {
       const pageData = await fetchKmglList({
         page: pagination.current,
-        size: pagination.size
+        size: pagination.size,
+        code: query.code || undefined,
+        user: query.user || undefined,
+        price: query.price || undefined,
+        status: query.status === '' ? undefined : Number(query.status)
       })
       list.value = pageData.records
       pagination.total = pageData.total
@@ -275,6 +352,18 @@
     selectedRows.value = rows
   }
 
+  async function handleSearch() {
+    await loadList(true)
+  }
+
+  async function handleReset() {
+    query.code = ''
+    query.user = ''
+    query.price = ''
+    query.status = ''
+    await loadList(true)
+  }
+
   async function handleRefresh() {
     await loadList()
   }
@@ -288,6 +377,61 @@
     pagination.size = size
     pagination.current = 1
     await loadList()
+  }
+
+  function getSelectedCodes() {
+    return selectedRows.value
+      .map((item) => String(item.code || '').trim())
+      .filter((code) => code.length > 0)
+  }
+
+  async function copyText(text: string) {
+    if (navigator?.clipboard?.writeText && window.isSecureContext) {
+      await navigator.clipboard.writeText(text)
+      return
+    }
+    const textarea = document.createElement('textarea')
+    textarea.value = text
+    textarea.setAttribute('readonly', 'readonly')
+    textarea.style.position = 'fixed'
+    textarea.style.top = '-9999px'
+    document.body.appendChild(textarea)
+    textarea.select()
+    document.execCommand('copy')
+    document.body.removeChild(textarea)
+  }
+
+  async function handleCopySelectedCodes() {
+    const codes = getSelectedCodes()
+    if (!codes.length) {
+      ElMessage.warning('请先选择要复制的卡密')
+      return
+    }
+    try {
+      await copyText(codes.join('\n'))
+      ElMessage.success(`已复制 ${codes.length} 条卡密`)
+    } catch {
+      ElMessage.error('复制失败，请检查浏览器权限')
+    }
+  }
+
+  function handleExportSelectedCodes() {
+    const codes = getSelectedCodes()
+    if (!codes.length) {
+      ElMessage.warning('请先选择要导出的卡密')
+      return
+    }
+    const content = `${codes.join('\n')}\n`
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' })
+    const link = document.createElement('a')
+    const timestamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 16)
+    link.href = URL.createObjectURL(blob)
+    link.download = `卡密导出-${timestamp}.txt`
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    URL.revokeObjectURL(link.href)
+    ElMessage.success(`导出成功，共 ${codes.length} 条`)
   }
 
   function resetForm() {
@@ -334,7 +478,7 @@
     try {
       if (isEdit.value) {
         if (!editId.value) {
-          ElMessage.error('缺少卡密ID')
+          ElMessage.error('缺少卡密 ID')
           return
         }
         await updateKmglItem(editId.value, {
@@ -406,7 +550,7 @@
 
   async function handleBatchDelete() {
     const ids = selectedRows.value.map((item) => Number(item.id)).filter((id) => id > 0)
-    if (ids.length === 0) {
+    if (!ids.length) {
       ElMessage.warning('请先选择要删除的数据')
       return
     }
@@ -439,21 +583,11 @@
   }
 
   function resolveRequestErrorMessage(error: unknown, fallback: string) {
-    if (!isHttpError(error)) {
-      return fallback
-    }
-    if (error.code === 401) {
-      return '未登录或登录已过期，请重新登录'
-    }
-    if (error.code === 403) {
-      return '当前账号没有权限，仅超级管理员可操作卡密管理'
-    }
-    if (error.code === 404) {
-      return '接口或记录不存在，请确认后端已更新'
-    }
-    if (error.code >= 500) {
-      return '后端服务异常，请检查后端日志'
-    }
+    if (!isHttpError(error)) return fallback
+    if (error.code === 401) return '未登录或登录已过期，请重新登录'
+    if (error.code === 403) return '当前账号没有权限，仅超级管理员可操作卡密管理'
+    if (error.code === 404) return '接口或记录不存在，请确认后端已更新'
+    if (error.code >= 500) return '后端服务异常，请检查后端日志'
     return fallback
   }
 </script>
@@ -465,14 +599,28 @@
   }
 
   .search-card {
-    margin-bottom: 12px;
-    border-radius: 12px;
     border: 1px solid var(--el-border-color-lighter);
+    border-radius: 12px;
+  }
+
+  .search-form {
+    :deep(.el-form-item) {
+      margin-bottom: 8px;
+    }
+  }
+
+  .search-input {
+    width: min(240px, 58vw);
+  }
+
+  .search-price,
+  .search-status {
+    width: min(160px, 40vw);
   }
 
   .table-card {
-    border-radius: 12px;
     border: 1px solid var(--el-border-color-lighter);
+    border-radius: 12px;
 
     :deep(.el-card__body) {
       padding-top: 12px;
@@ -490,6 +638,7 @@
     margin: 0;
     font-size: 18px;
     font-weight: 600;
+    color: #223052;
   }
 
   .status-cell {
@@ -510,6 +659,23 @@
   }
 
   @media (max-width: 768px) {
+    .search-form {
+      :deep(.el-form-item) {
+        width: 100%;
+        margin-right: 0;
+      }
+
+      :deep(.el-form-item__content) {
+        width: 100%;
+      }
+    }
+
+    .search-input,
+    .search-price,
+    .search-status {
+      width: 100%;
+    }
+
     .toolbar-action-space {
       width: 100%;
 
@@ -530,16 +696,6 @@
 
     :deep(.kmgl-table-card .art-table-header .flex-wrap) {
       width: 100%;
-    }
-
-    :deep(.kmgl-table-card .el-pagination) {
-      justify-content: center;
-      flex-wrap: wrap;
-    }
-
-    :deep(.kmgl-table-card .custom-pagination) {
-      overflow-x: auto;
-      justify-content: center;
     }
 
     :deep(.kmgl-dialog .el-dialog) {

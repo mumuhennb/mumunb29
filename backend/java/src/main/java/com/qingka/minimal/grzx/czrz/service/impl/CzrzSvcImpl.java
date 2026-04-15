@@ -1,6 +1,7 @@
 package com.qingka.minimal.grzx.czrz.service.impl;
 
 import com.qingka.common.exception.BizException;
+import com.qingka.minimal.security.AdminRoleSupport;
 import com.qingka.minimal.grzx.czrz.dto.CzrzClearReq;
 import com.qingka.minimal.grzx.czrz.dto.CzrzExportReq;
 import com.qingka.minimal.grzx.czrz.dto.CzrzListReq;
@@ -26,13 +27,16 @@ public class CzrzSvcImpl implements CzrzSvc {
   private static final int DEFAULT_EXPORT_LIMIT = 2000;
   private static final int MAX_EXPORT_LIMIT = 10000;
   private static final String LOG_TIME_EXPR = "REPLACE(LEFT(IFNULL(l.addtime,''), 19), '/', '-')";
+  private static final String SENSITIVE_TYPE_RETRY = "对接重试";
   private static final DateTimeFormatter DATE_TIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
   private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd");
 
   private final CzrzMap czrzMap;
+  private final AdminRoleSupport adminRoleSupport;
 
-  public CzrzSvcImpl(CzrzMap czrzMap) {
+  public CzrzSvcImpl(CzrzMap czrzMap, AdminRoleSupport adminRoleSupport) {
     this.czrzMap = czrzMap;
+    this.adminRoleSupport = adminRoleSupport;
   }
 
   @Override
@@ -143,7 +147,7 @@ public class CzrzSvcImpl implements CzrzSvc {
   }
 
   private boolean isAdmin(Map<String, Object> user) {
-    return toInt(user.get("uid"), 0) == 1;
+    return adminRoleSupport.isAdminOrSuper(toInt(user.get("uid"), 0));
   }
 
   private int resolveCurrent(Integer current, Integer page) {
@@ -168,6 +172,8 @@ public class CzrzSvcImpl implements CzrzSvc {
 
   private FilterSpec buildScope(boolean admin, Integer currentUid) {
     FilterSpec scope = new FilterSpec();
+    scope.addClause(" AND IFNULL(TRIM(l.`type`),'') <> ?");
+    scope.addArg(SENSITIVE_TYPE_RETRY);
     if (!admin) {
       scope.addClause(" AND l.uid = ?");
       scope.addArg(currentUid);

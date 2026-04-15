@@ -38,9 +38,10 @@ public class PublicShopCtl {
   public Resp<Map<String, Object>> info(
     @RequestParam(name = "code", required = false) String code,
     @RequestParam(name = "yqm", required = false) String yqm,
-    @RequestParam(name = "uid", required = false) Integer uid
+    @RequestParam(name = "uid", required = false) Integer uid,
+    @RequestParam(name = "shopToken", required = false) String shopToken
   ) {
-    return run(() -> publicShopSvc.info(code, yqm, uid));
+    return run(() -> publicShopSvc.info(code, yqm, uid, shopToken));
   }
 
   @GetMapping("/goods")
@@ -48,11 +49,12 @@ public class PublicShopCtl {
     @RequestParam(name = "code", required = false) String code,
     @RequestParam(name = "yqm", required = false) String yqm,
     @RequestParam(name = "uid", required = false) Integer uid,
+    @RequestParam(name = "shopToken", required = false) String shopToken,
     @RequestParam(name = "keyword", required = false) String keyword,
     @RequestParam(name = "page", required = false) Integer page,
     @RequestParam(name = "size", required = false) Integer size
   ) {
-    return run(() -> publicShopSvc.goods(code, yqm, uid, keyword, page, size));
+    return run(() -> publicShopSvc.goods(code, yqm, uid, shopToken, keyword, page, size));
   }
 
   @PostMapping("/courses")
@@ -81,11 +83,12 @@ public class PublicShopCtl {
     @RequestParam(name = "code", required = false) String code,
     @RequestParam(name = "yqm", required = false) String yqm,
     @RequestParam(name = "uid", required = false) Integer uid,
+    @RequestParam(name = "shopToken", required = false) String shopToken,
     @RequestParam(name = "keyword", required = false) String keyword,
     @RequestParam(name = "page", required = false) Integer page,
     @RequestParam(name = "size", required = false) Integer size
   ) {
-    return run(() -> publicShopSvc.queryOrders(code, yqm, uid, keyword, page, size));
+    return run(() -> publicShopSvc.queryOrders(code, yqm, uid, shopToken, keyword, page, size));
   }
 
   @PostMapping("/order/sync")
@@ -103,9 +106,11 @@ public class PublicShopCtl {
     @RequestParam(name = "code", required = false) String code,
     @RequestParam(name = "yqm", required = false) String yqm,
     @RequestParam(name = "uid", required = false) Integer uid,
+    @RequestParam(name = "shopToken", required = false) String shopToken,
+    @RequestParam(name = "queryToken", required = false) String queryToken,
     @RequestParam(name = "outTradeNo") String outTradeNo
   ) {
-    return run(() -> publicShopSvc.orderStatus(code, yqm, uid, outTradeNo));
+    return run(() -> publicShopSvc.orderStatus(code, yqm, uid, shopToken, queryToken, outTradeNo));
   }
 
   @RequestMapping(

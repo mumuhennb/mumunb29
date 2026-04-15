@@ -91,7 +91,7 @@
       apiFn: fetchJsglList,
       apiParams: {
         current: 1,
-        size: 20
+        size: 10
       },
       excludeParams: ['daterange'],
       columnsFactory: () => [

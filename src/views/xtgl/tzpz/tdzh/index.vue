@@ -436,12 +436,12 @@
   const activeTab = ref<'account' | 'template'>('account')
 
   const accountQuery = reactive({ keyword: '', status: undefined as number | undefined })
-  const accountPage = reactive({ current: 1, size: 20, total: 0 })
+  const accountPage = reactive({ current: 1, size: 10, total: 0 })
   const accountList = ref<TdzhAccountItem[]>([])
   const allEnabledAccounts = ref<TdzhAccountItem[]>([])
 
   const templateQuery = reactive({ keyword: '', enabled: undefined as number | undefined })
-  const templatePage = reactive({ current: 1, size: 20, total: 0 })
+  const templatePage = reactive({ current: 1, size: 10, total: 0 })
   const templateList = ref<TdzhTemplateItem[]>([])
 
   const accountDialog = reactive({
@@ -790,7 +790,7 @@
   .pager {
     margin-top: 12px;
     display: flex;
-    justify-content: flex-end;
+    justify-content: center;
   }
 
   .result-alert {
@@ -825,4 +825,3 @@
     }
   }
 </style>
-

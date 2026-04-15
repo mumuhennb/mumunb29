@@ -304,9 +304,6 @@ public class TxshSvcImpl implements TxshSvc {
 
   private void ensureAdmin(Integer uid) {
     ensureAuth(uid);
-    if (Objects.equals(uid, 1)) {
-      return;
-    }
     long matched =
       txshMap.queryForLong(
         """
@@ -316,7 +313,7 @@ public class TxshSvcImpl implements TxshSvc {
         WHERE ur.uid = ?
           AND r.status = 1
           AND r.enabled = 1
-          AND r.role_key IN ('R_SUPER','R_ADMIN')
+          AND UPPER(TRIM(IFNULL(r.role_key, ''))) IN ('R_SUPER','R_ADMIN','SUPER','ADMIN')
         """,
         uid
       );

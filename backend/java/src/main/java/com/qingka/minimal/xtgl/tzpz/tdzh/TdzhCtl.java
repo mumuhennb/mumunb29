@@ -218,6 +218,7 @@ public class TdzhCtl {
     @RequestParam(defaultValue = "1") int page,
     @RequestParam(defaultValue = "20") int size,
     @RequestParam(required = false) Long rwId,
+    @RequestParam(required = false) Integer queryUid,
     @RequestParam(required = false) Integer logUid,
     @RequestParam(required = false) String channel,
     @RequestParam(required = false) String status,
@@ -225,7 +226,8 @@ public class TdzhCtl {
     HttpServletRequest request
   ) {
     try {
-      return Resp.success(tdzhSvc.listLogs(uid(request), page, size, rwId, logUid, channel, status, keyword));
+      Integer targetUid = queryUid != null ? queryUid : logUid;
+      return Resp.success(tdzhSvc.listLogs(uid(request), page, size, rwId, targetUid, channel, status, keyword));
     } catch (RuntimeException ex) {
       return fail(ex);
     }

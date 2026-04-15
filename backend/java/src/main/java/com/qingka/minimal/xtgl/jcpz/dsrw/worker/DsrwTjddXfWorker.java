@@ -3,9 +3,9 @@ package com.qingka.minimal.xtgl.jcpz.dsrw.worker;
 import com.qingka.minimal.ddlb.service.DdlbService;
 import com.qingka.minimal.xtgl.jcpz.dsrw.service.DsrwYwService;
 import com.qingka.minimal.xtgl.jcpz.dsrw.support.redis.DsrwRedisConstants;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -56,18 +56,22 @@ public class DsrwTjddXfWorker {
       return false;
     }
     drainDelayQueue();
-
-    String oidStr;
-    try {
-      oidStr = redisTemplate.opsForList().rightPop(DsrwRedisConstants.TJDD_DUILIE_KEY);
-    } catch (Exception ex) {
-      logRedisUnavailable("rightPop(tjdd)", ex);
+    int batchSize = resolveConsumeBatchSize();
+    List<String> oidList = dsrwYwService.popQueueBatch(DsrwRedisConstants.TJDD_DUILIE_KEY, batchSize);
+    if (oidList.isEmpty()) {
       return false;
     }
-    if (oidStr == null || oidStr.isBlank()) {
-      return false;
+    boolean processed = false;
+    for (String oidStr : oidList) {
+      if (oidStr == null || oidStr.isBlank()) {
+        continue;
+      }
+      processed = processOne(triggerType, oidStr) || processed;
     }
+    return processed;
+  }
 
+  private boolean processOne(String triggerType, String oidStr) {
     long rzid = dsrwYwService.createRz(RWBM, RWMC, RWLX, triggerType);
     long ts0 = System.currentTimeMillis();
     Integer oid = toIntOrNull(oidStr);
@@ -112,24 +116,19 @@ public class DsrwTjddXfWorker {
     }
   }
 
-  private void drainDelayQueue() {
-    try {
-      long now = System.currentTimeMillis() / 1000;
-      Set<String> due = redisTemplate
-        .opsForZSet()
-        .rangeByScore(DsrwRedisConstants.TJDD_YANCHI_KEY, 0, now, 0, DsrwRedisConstants.DUE_BATCH);
-      if (due == null || due.isEmpty()) {
-        return;
-      }
+  private int resolveConsumeBatchSize() {
+    int configured = dsrwYwService.getPlsl(RWBM, DsrwRedisConstants.CONSUMER_BATCH_DEFAULT);
+    int capped = Math.min(configured, DsrwRedisConstants.CONSUMER_BATCH_MAX);
+    return Math.max(DsrwRedisConstants.CONSUMER_BATCH_MIN, capped);
+  }
 
-      for (String oid : due) {
-        redisTemplate.opsForZSet().remove(DsrwRedisConstants.TJDD_YANCHI_KEY, oid);
-        redisTemplate.opsForList().leftPush(DsrwRedisConstants.TJDD_DUILIE_KEY, oid);
-        redisTemplate.opsForSet().add(DsrwRedisConstants.TJDD_QUCHONG_KEY, oid);
-      }
-    } catch (Exception ex) {
-      logRedisUnavailable("drainDelayQueue(tjdd)", ex);
-    }
+  private void drainDelayQueue() {
+    dsrwYwService.drainDueDelayQueue(
+      DsrwRedisConstants.TJDD_YANCHI_KEY,
+      DsrwRedisConstants.TJDD_DUILIE_KEY,
+      DsrwRedisConstants.TJDD_QUCHONG_KEY,
+      DsrwRedisConstants.DUE_BATCH
+    );
   }
 
   private void requeueWithBackoff(String oidStr, int baseDelay) {

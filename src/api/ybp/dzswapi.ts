@@ -8,17 +8,25 @@ export interface DzswNameValueItem {
 export interface DzswBannerData {
   todaySales: number
   todaySalesChangePercent: number
+  todayOrders: number
+  todayCompleted: number
+  todayCompletionRate: number
+  scopeLabel: string
 }
 
 export interface DzswTotalOrderVolumeData {
   total: number
   monthGrowthPercent: number
+  failed: number
+  todayPending: number
+  todayFailed: number
   ring: DzswNameValueItem[]
 }
 
 export interface DzswTotalProductsData {
   total: number
   trend: number[]
+  label: string
 }
 
 export interface DzswSalesTrendData {
@@ -65,6 +73,10 @@ export interface DzswHotCommodityData {
 
 export interface DzswAnnualSalesData {
   bars: number[]
+  months: string[]
+  totalBars: number[]
+  completedBars: number[]
+  processingBars: number[]
   onlineSales: number
   offlineSales: number
 }
@@ -98,12 +110,19 @@ export interface DzswHotProductsListItem {
   price: number
   stock: number
   sales: number
+  completed: number
+  processing: number
   percentage: number
   color: string
 }
 
 export interface DzswHotProductsListData {
   list: DzswHotProductsListItem[]
+}
+
+export interface DzswScopeData {
+  adminView: boolean
+  uid: number
 }
 
 export interface DzswData {
@@ -120,6 +139,7 @@ export interface DzswData {
   transactionList: DzswTransactionListData
   recentTransaction: DzswRecentTransactionData
   hotProductsList: DzswHotProductsListData
+  scope: DzswScopeData
 }
 
 const toNum = (value: unknown, fallback = 0) => {
@@ -149,16 +169,24 @@ export function createEmptyDzswData(): DzswData {
   return {
     banner: {
       todaySales: 0,
-      todaySalesChangePercent: 0
+      todaySalesChangePercent: 0,
+      todayOrders: 0,
+      todayCompleted: 0,
+      todayCompletionRate: 0,
+      scopeLabel: ''
     },
     totalOrderVolume: {
       total: 0,
       monthGrowthPercent: 0,
+      failed: 0,
+      todayPending: 0,
+      todayFailed: 0,
       ring: []
     },
     totalProducts: {
       total: 0,
-      trend: []
+      trend: [],
+      label: ''
     },
     salesTrend: {
       positive: [],
@@ -192,6 +220,10 @@ export function createEmptyDzswData(): DzswData {
     },
     annualSales: {
       bars: [],
+      months: [],
+      totalBars: [],
+      completedBars: [],
+      processingBars: [],
       onlineSales: 0,
       offlineSales: 0
     },
@@ -203,6 +235,10 @@ export function createEmptyDzswData(): DzswData {
     },
     hotProductsList: {
       list: []
+    },
+    scope: {
+      adminView: false,
+      uid: 0
     }
   }
 }
@@ -225,20 +261,29 @@ export function normalizeDzswData(raw: unknown): DzswData {
   const transactionList = toRecord(root.transactionList)
   const recentTransaction = toRecord(root.recentTransaction)
   const hotProductsList = toRecord(root.hotProductsList)
+  const scope = toRecord(root.scope)
 
   return {
     banner: {
       todaySales: toNum(banner.todaySales),
-      todaySalesChangePercent: toNum(banner.todaySalesChangePercent)
+      todaySalesChangePercent: toNum(banner.todaySalesChangePercent),
+      todayOrders: toNum(banner.todayOrders),
+      todayCompleted: toNum(banner.todayCompleted),
+      todayCompletionRate: toNum(banner.todayCompletionRate),
+      scopeLabel: toStr(banner.scopeLabel)
     },
     totalOrderVolume: {
       total: toNum(totalOrderVolume.total),
       monthGrowthPercent: toNum(totalOrderVolume.monthGrowthPercent),
+      failed: toNum(totalOrderVolume.failed),
+      todayPending: toNum(totalOrderVolume.todayPending),
+      todayFailed: toNum(totalOrderVolume.todayFailed),
       ring: normalizeNameValue(totalOrderVolume.ring)
     },
     totalProducts: {
       total: toNum(totalProducts.total),
-      trend: toArray<unknown>(totalProducts.trend).map((item) => toNum(item))
+      trend: toArray<unknown>(totalProducts.trend).map((item) => toNum(item)),
+      label: toStr(totalProducts.label)
     },
     salesTrend: {
       positive: toArray<unknown>(salesTrend.positive).map((item) => toNum(item)),
@@ -276,6 +321,10 @@ export function normalizeDzswData(raw: unknown): DzswData {
     },
     annualSales: {
       bars: toArray<unknown>(annualSales.bars).map((item) => toNum(item)),
+      months: toArray<unknown>(annualSales.months).map((item) => toStr(item)),
+      totalBars: toArray<unknown>(annualSales.totalBars).map((item) => toNum(item)),
+      completedBars: toArray<unknown>(annualSales.completedBars).map((item) => toNum(item)),
+      processingBars: toArray<unknown>(annualSales.processingBars).map((item) => toNum(item)),
       onlineSales: toNum(annualSales.onlineSales),
       offlineSales: toNum(annualSales.offlineSales)
     },
@@ -303,9 +352,15 @@ export function normalizeDzswData(raw: unknown): DzswData {
         price: toNum(item?.price),
         stock: toNum(item?.stock),
         sales: toNum(item?.sales),
+        completed: toNum(item?.completed),
+        processing: toNum(item?.processing),
         percentage: toNum(item?.percentage),
         color: toStr(item?.color, 'var(--art-primary)')
       }))
+    },
+    scope: {
+      adminView: Boolean(scope.adminView),
+      uid: toNum(scope.uid)
     }
   }
 }

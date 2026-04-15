@@ -8,9 +8,13 @@ export interface GrzyInfo {
   money?: number
   zcz?: number
   addprice?: number
+  agentTopAddprice?: number
+  inviteRateMin?: number
   key?: string
   yqm?: string
   yqprice?: number
+  apikeyzd?: number
+  apikeyfy?: number
   notice?: string
   my_notice?: string
   qq?: string

@@ -7,27 +7,9 @@ export interface TzszSettingsData {
       email: number
       tg: number
     }
-    events: {
-      login: number
-      logout: number
-      gongdan: number
-      gonggao: number
-      ddwc: number
-      ddyckg: number
-      yeyjkg: number
-      yqzckg: number
-      xgmmkg: number
-      mrsjkg: number
-      huoyuan_yue: number
-    }
     quiet_hours: {
       start: string
       end: string
-    }
-    thresholds: {
-      yeyzsz: number
-      apiyeyzsz: number
-      hyyeyzsz: number
     }
   }
   creds: {
@@ -41,15 +23,9 @@ export interface TzszSettingsData {
 
 export interface TzszSavePayload {
   channels: TzszSettingsData['settings']['channels']
-  events: TzszSettingsData['settings']['events']
   quietHours: {
     start: string
     end: string
-  }
-  thresholds: {
-    yeyzsz: number
-    apiyeyzsz: number
-    hyyeyzsz: number
   }
   creds: TzszSettingsData['creds']
 }

@@ -9,7 +9,7 @@
     />
 
     <ElRow :gutter="12" class="summary-row">
-      <ElCol v-for="item in summaryCards" :key="item.key" :xs="24" :sm="12" :lg="6">
+      <ElCol v-for="item in summaryCards" :key="item.key" :xs="12" :lg="6">
         <div class="summary-card">
           <div class="summary-icon-wrap">
             <ArtSvgIcon :icon="item.icon" class="summary-icon" />
@@ -22,8 +22,8 @@
       </ElCol>
     </ElRow>
 
-    <ElRow :gutter="12" class="content-row">
-      <ElCol :xs="24" :lg="16">
+    <ElRow :gutter="12">
+      <ElCol :xs="24" :xl="16">
         <ElCard shadow="never" class="panel-card">
           <template #header>
             <div class="panel-title-wrap">
@@ -45,7 +45,7 @@
               <ElSwitch v-model="notifyForm.channels.email" :active-value="1" :inactive-value="0" />
             </div>
             <div class="switch-item">
-              <span class="switch-label">TG</span>
+              <span class="switch-label">Telegram</span>
               <ElSwitch v-model="notifyForm.channels.tg" :active-value="1" :inactive-value="0" />
             </div>
           </div>
@@ -54,187 +54,141 @@
         <ElCard shadow="never" class="panel-card">
           <template #header>
             <div class="panel-title-wrap">
-              <span class="panel-title">事件开关</span>
-              <ElTag type="success" effect="plain">已启用 {{ enabledEventCount }} 项</ElTag>
+              <span class="panel-title">静默时段</span>
             </div>
           </template>
-          <div class="switch-grid event-grid">
-            <div v-for="item in visibleEventItems" :key="item.key" class="switch-item">
-              <span class="switch-label">{{ item.label }}</span>
-              <ElSwitch
-                v-model="notifyForm.events[item.key]"
-                :active-value="1"
-                :inactive-value="0"
-              />
-            </div>
-          </div>
-        </ElCard>
 
-        <ElCard shadow="never" class="panel-card">
-          <template #header>
-            <div class="panel-title-wrap">
-              <span class="panel-title">静默时段与阈值</span>
-            </div>
-          </template>
-          <div class="quiet-threshold-wrap">
-            <div class="quiet-threshold-section">
-              <div class="section-subtitle">静默时段</div>
-              <ElRow :gutter="14">
-                <ElCol :xs="24" :md="12">
-                  <div class="field-card field-card-lg">
-                    <div class="field-label">开始时间</div>
-                    <ElTimePicker
-                      v-model="notifyForm.quiet_hours.start"
-                      class="w-full"
-                      format="HH:mm"
-                      value-format="HH:mm:ss"
-                      placeholder="开始时间"
-                    />
-                  </div>
-                </ElCol>
-                <ElCol :xs="24" :md="12">
-                  <div class="field-card field-card-lg">
-                    <div class="field-label">结束时间</div>
-                    <ElTimePicker
-                      v-model="notifyForm.quiet_hours.end"
-                      class="w-full"
-                      format="HH:mm"
-                      value-format="HH:mm:ss"
-                      placeholder="结束时间"
-                    />
-                  </div>
-                </ElCol>
-              </ElRow>
-            </div>
-            <div class="quiet-threshold-section">
-              <div class="section-subtitle">告警阈值</div>
-              <ElRow :gutter="14">
-                <ElCol :xs="24" :md="8">
-                  <div class="field-card field-card-lg">
-                    <div class="field-label">余额阈值</div>
-                    <ElInputNumber
-                      v-model="notifyForm.thresholds.yeyzsz"
-                      class="w-full"
-                      :min="0"
-                      :step="1"
-                      controls-position="right"
-                    />
-                  </div>
-                </ElCol>
-                <ElCol :xs="24" :md="8">
-                  <div class="field-card field-card-lg">
-                    <div class="field-label">API 余额阈值</div>
-                    <ElInputNumber
-                      v-model="notifyForm.thresholds.apiyeyzsz"
-                      class="w-full"
-                      :min="0"
-                      :step="1"
-                      controls-position="right"
-                    />
-                  </div>
-                </ElCol>
-                <ElCol :xs="24" :md="8">
-                  <div class="field-card field-card-lg">
-                    <div class="field-label">货源余额阈值</div>
-                    <ElInputNumber
-                      v-model="notifyForm.thresholds.hyyeyzsz"
-                      class="w-full"
-                      :min="0"
-                      :step="1"
-                      controls-position="right"
-                    />
-                  </div>
-                </ElCol>
-              </ElRow>
-            </div>
-          </div>
+          <ElForm label-position="top" class="settings-form">
+            <ElRow :gutter="12">
+              <ElCol :xs="24" :md="12">
+                <ElFormItem label="静默开始时间">
+                  <ElTimePicker
+                    v-model="notifyForm.quiet_hours.start"
+                    class="w-full"
+                    format="HH:mm"
+                    value-format="HH:mm:ss"
+                    placeholder="请选择时间"
+                  />
+                </ElFormItem>
+              </ElCol>
+              <ElCol :xs="24" :md="12">
+                <ElFormItem label="静默结束时间">
+                  <ElTimePicker
+                    v-model="notifyForm.quiet_hours.end"
+                    class="w-full"
+                    format="HH:mm"
+                    value-format="HH:mm:ss"
+                    placeholder="请选择时间"
+                  />
+                </ElFormItem>
+              </ElCol>
+            </ElRow>
+
+          </ElForm>
         </ElCard>
       </ElCol>
 
-      <ElCol :xs="24" :lg="8">
-        <ElCard shadow="never" class="panel-card">
-          <template #header>
-            <div class="panel-title-wrap">
-              <span class="panel-title">通道凭据</span>
-            </div>
-          </template>
-          <div class="field-stack">
-            <div class="field-card">
-              <div class="field-label field-inline">
-                <span>ShowDoc</span>
-                <ElButton link type="primary" @click="handleOpenShowdocDialog">扫码绑定</ElButton>
+      <ElCol :xs="24" :xl="8">
+        <div class="aside-sticky">
+          <ElCard shadow="never" class="panel-card">
+            <template #header>
+              <div class="panel-title-wrap">
+                <span class="panel-title">通道凭据</span>
+                <ElTag type="info" effect="plain">{{ activeChannelsLabel || '未启用' }}</ElTag>
               </div>
-              <ElInput v-model.trim="notifyForm.creds.showdoc" placeholder="ShowDoc 推送地址" />
-            </div>
-            <div class="field-card">
-              <div class="field-label">邮箱</div>
-              <ElInput v-model.trim="notifyForm.creds.email" placeholder="邮箱地址" />
-            </div>
-            <div class="field-card">
-              <div class="field-label">TG Bot Token</div>
-              <ElInput
-                v-model.trim="notifyForm.creds.tgBotToken"
-                placeholder="例如：123456:ABC..."
-              />
-            </div>
-            <div class="field-card">
-              <div class="field-label">TG Chat ID</div>
-              <ElInput v-model.trim="notifyForm.creds.tgChatId" placeholder="例如：123456789" />
-            </div>
-          </div>
-        </ElCard>
+            </template>
 
-        <ElCard shadow="never" class="panel-card">
-          <template #header>
-            <div class="panel-title-wrap">
-              <span class="panel-title">测试与保存</span>
-            </div>
-          </template>
-          <div class="field-stack">
-            <div class="field-card">
-              <div class="field-label">测试内容</div>
-              <ElInput
-                v-model.trim="notifyTestContent"
-                type="textarea"
-                :rows="3"
-                maxlength="200"
-                show-word-limit
-                placeholder="测试通知内容（默认：这是一条测试通知）"
-              />
-            </div>
+            <ElForm label-position="top" class="settings-form">
+              <ElFormItem label="ShowDoc 推送地址">
+                <ElInput
+                  v-model.trim="notifyForm.creds.showdoc"
+                  placeholder="请输入 ShowDoc 推送地址"
+                >
+                  <template #append>
+                    <div class="showdoc-actions">
+                      <ElTooltip content="扫码绑定 ShowDoc">
+                        <ElButton text type="primary" @click="handleOpenShowdocDialog">
+                          <ArtSvgIcon icon="ri:qr-code-line" />
+                        </ElButton>
+                      </ElTooltip>
+                    </div>
+                  </template>
+                </ElInput>
+              </ElFormItem>
+
+              <ElFormItem label="邮箱地址">
+                <ElInput
+                  v-model.trim="notifyForm.creds.email"
+                  placeholder="例如：admin@example.com"
+                />
+              </ElFormItem>
+
+              <ElFormItem label="TG Bot Token">
+                <ElInput
+                  v-model.trim="notifyForm.creds.tgBotToken"
+                  placeholder="例如：123456:ABC..."
+                />
+              </ElFormItem>
+
+              <ElFormItem label="TG Chat ID">
+                <ElInput v-model.trim="notifyForm.creds.tgChatId" placeholder="例如：123456789" />
+              </ElFormItem>
+            </ElForm>
+          </ElCard>
+
+          <ElCard shadow="never" class="panel-card">
+            <template #header>
+              <div class="panel-title-wrap">
+                <span class="panel-title">测试与保存</span>
+              </div>
+            </template>
+
+            <ElForm label-position="top" class="settings-form">
+              <ElFormItem label="测试内容">
+                <ElInput
+                  v-model.trim="notifyTestContent"
+                  type="textarea"
+                  :rows="4"
+                  maxlength="200"
+                  show-word-limit
+                  placeholder="测试通知内容（默认：这是一条测试通知）"
+                />
+              </ElFormItem>
+            </ElForm>
 
             <div class="action-grid">
-              <ElButton size="small" :loading="notifyTesting" @click="handleTestNotify"
-                >测试通知</ElButton
-              >
               <ElButton
-                size="small"
+                class="action-btn"
+                :icon="Bell"
+                :loading="notifyTesting"
+                @click="handleTestNotify"
+              >
+                测试通知
+              </ElButton>
+              <ElButton
+                class="action-btn"
                 type="primary"
+                :icon="Check"
                 :loading="notifySaving"
                 @click="handleSaveNotify"
               >
                 保存配置
               </ElButton>
             </div>
-
-            <div class="preview-box">
-              <div class="preview-title">当前启用通道</div>
-              <div class="preview-value">{{ activeChannelsLabel || '未启用' }}</div>
-            </div>
-          </div>
-        </ElCard>
+          </ElCard>
+        </div>
       </ElCol>
     </ElRow>
 
-    <ElDialog v-model="showdocDialogVisible" title="ShowDoc 扫码绑定" width="420px">
+    <ElDialog v-model="showdocDialogVisible" title="ShowDoc 扫码绑定" width="420px" append-to-body>
       <div class="showdoc-dialog">
         <img
           v-if="showdocQrcode.url"
           class="showdoc-qrcode"
           :src="showdocQrcode.url"
-          alt="二维码"
+          alt="ShowDoc 二维码"
         />
-        <ElEmpty v-else description="暂无二维码，请重试" :image-size="120" />
+        <ElEmpty v-else description="暂无二维码，请稍后重试" :image-size="120" />
         <p class="showdoc-tip">请使用微信扫码并确认绑定后，再点击“我已扫码”。</p>
       </div>
       <template #footer>
@@ -250,6 +204,7 @@
 <script setup lang="ts">
   import { computed, onMounted, reactive, ref } from 'vue'
   import { ElMessage, ElMessageBox } from 'element-plus'
+  import { Bell, Check } from '@element-plus/icons-vue'
   import {
     saveTzszSettings,
     fetchTzszSettings,
@@ -257,12 +212,8 @@
     fetchTzszShowdocQrcode,
     checkTzszShowdocScanStatus
   } from '@/api/grzx/tzszapi'
-  import { useUserStore } from '@/store/modules/user'
 
   defineOptions({ name: 'GrzxTzsz' })
-
-  const userStore = useUserStore()
-  const userInfo = computed(() => userStore.getUserInfo)
 
   const notifyLoading = ref(false)
   const notifySaving = ref(false)
@@ -276,27 +227,9 @@
       email: 0,
       tg: 0
     },
-    events: {
-      login: 1,
-      logout: 1,
-      gongdan: 1,
-      gonggao: 0,
-      ddwc: 0,
-      ddyckg: 1,
-      yeyjkg: 1,
-      yqzckg: 1,
-      xgmmkg: 1,
-      mrsjkg: 0,
-      huoyuan_yue: 0
-    },
     quiet_hours: {
       start: '22:00:00',
       end: '08:00:00'
-    },
-    thresholds: {
-      yeyzsz: 0,
-      apiyeyzsz: 0,
-      hyyeyzsz: 0
     },
     creds: {
       showdoc: '',
@@ -313,47 +246,15 @@
     qrscene: ''
   })
 
-  const isAdmin = computed(() => {
-    const roles = userInfo.value?.roles || []
-    return roles.includes('R_SUPER') || Number(userInfo.value?.userId || 0) === 1
-  })
-
-  const eventItems = [
-    { key: 'login', label: '登录', adminOnly: false },
-    { key: 'logout', label: '退出', adminOnly: false },
-    { key: 'gongdan', label: '工单', adminOnly: false },
-    { key: 'gonggao', label: '公告', adminOnly: false },
-    { key: 'ddwc', label: '订单完成', adminOnly: false },
-    { key: 'ddyckg', label: '订单异常', adminOnly: false },
-    { key: 'yeyjkg', label: '余额预警', adminOnly: false },
-    { key: 'yqzckg', label: '邀请注册', adminOnly: false },
-    { key: 'xgmmkg', label: '修改密码', adminOnly: false },
-    { key: 'mrsjkg', label: '每日数据', adminOnly: false },
-    { key: 'huoyuan_yue', label: '货源余额', adminOnly: true }
-  ] as const
-
-  const visibleEventItems = computed(() =>
-    eventItems.filter((item) => !item.adminOnly || isAdmin.value)
-  )
-
   const enabledChannelCount = computed(
     () => Object.values(notifyForm.channels).filter((value) => Number(value) === 1).length
-  )
-  const enabledEventCount = computed(
-    () =>
-      Object.entries(notifyForm.events)
-        .filter(([key]) => {
-          const meta = eventItems.find((item) => item.key === key)
-          return meta ? !meta.adminOnly || isAdmin.value : false
-        })
-        .filter(([, value]) => Number(value) === 1).length
   )
 
   const activeChannelsLabel = computed(() => {
     const map: Record<keyof typeof notifyForm.channels, string> = {
       showdoc: 'ShowDoc',
       email: '邮箱',
-      tg: 'TG'
+      tg: 'Telegram'
     }
     return (Object.keys(notifyForm.channels) as Array<keyof typeof notifyForm.channels>)
       .filter((key) => Number(notifyForm.channels[key]) === 1)
@@ -369,22 +270,10 @@
       icon: 'ri:notification-3-line'
     },
     {
-      key: 'events',
-      label: '事件启用',
-      value: `${enabledEventCount.value}/${visibleEventItems.value.length}`,
-      icon: 'ri:flashlight-line'
-    },
-    {
       key: 'quiet',
       label: '静默时段',
       value: `${notifyForm.quiet_hours.start.slice(0, 5)} - ${notifyForm.quiet_hours.end.slice(0, 5)}`,
       icon: 'ri:time-line'
-    },
-    {
-      key: 'threshold',
-      label: '余额阈值',
-      value: `${Number(notifyForm.thresholds.yeyzsz || 0)}`,
-      icon: 'ri:alarm-warning-line'
     }
   ])
 
@@ -409,20 +298,15 @@
     try {
       const res = await fetchTzszSettings()
       notifyHint.value = res.hint || ''
+
       Object.assign(notifyForm.channels, res.settings?.channels || {})
-      Object.assign(notifyForm.events, res.settings?.events || {})
       Object.assign(notifyForm.quiet_hours, {
         start: normalizeTimeForPicker(res.settings?.quiet_hours?.start || '22:00'),
         end: normalizeTimeForPicker(res.settings?.quiet_hours?.end || '08:00')
       })
-      Object.assign(notifyForm.thresholds, {
-        yeyzsz: Number(res.settings?.thresholds?.yeyzsz || 0),
-        apiyeyzsz: Number(res.settings?.thresholds?.apiyeyzsz || 0),
-        hyyeyzsz: Number(res.settings?.thresholds?.hyyeyzsz || 0)
-      })
       Object.assign(notifyForm.creds, res.creds || {})
     } catch {
-      notifyHint.value = '通知设置接口暂不可用，请先确认后端已启动并包含 user-center notify 接口'
+      notifyHint.value = '通知设置接口暂不可用，请确认后端已启动并包含 user-center notify 接口'
     } finally {
       notifyLoading.value = false
     }
@@ -433,15 +317,9 @@
     try {
       await saveTzszSettings({
         channels: { ...notifyForm.channels },
-        events: { ...notifyForm.events },
         quietHours: {
           start: normalizeTimeForBackend(notifyForm.quiet_hours.start),
           end: normalizeTimeForBackend(notifyForm.quiet_hours.end)
-        },
-        thresholds: {
-          yeyzsz: Number(notifyForm.thresholds.yeyzsz || 0),
-          apiyeyzsz: Number(notifyForm.thresholds.apiyeyzsz || 0),
-          hyyeyzsz: Number(notifyForm.thresholds.hyyeyzsz || 0)
         },
         creds: { ...notifyForm.creds }
       })
@@ -476,9 +354,10 @@
 
   const handleCheckShowdocScan = async () => {
     if (!showdocQrcode.qrscene) {
-      ElMessage.warning('二维码参数缺失，请重新获取')
+      ElMessage.warning('二维码参数缺失，请重新获取二维码')
       return
     }
+
     showdocChecking.value = true
     try {
       const res = await checkTzszShowdocScanStatus({ qrscene: showdocQrcode.qrscene })
@@ -499,22 +378,15 @@
 <style scoped lang="scss">
   .tzsz-page {
     padding-bottom: 8px;
-  }
-
-  .panel-card {
-    margin-bottom: 12px;
-
-    :deep(.el-card__body) {
-      padding: 14px;
-    }
+    --panel-border: var(--el-border-color-lighter);
+    --card-bg: var(--el-bg-color-overlay);
   }
 
   .hero-alert {
     margin-bottom: 12px;
   }
 
-  .summary-row,
-  .content-row {
+  .summary-row {
     margin-bottom: 0;
   }
 
@@ -526,14 +398,14 @@
     gap: 12px;
     padding: 14px;
     border-radius: 12px;
-    border: 1px solid var(--el-border-color-lighter);
-    background: var(--el-bg-color-overlay);
+    border: 1px solid var(--panel-border);
+    background: var(--card-bg);
     transition: all 0.2s ease;
   }
 
   .summary-card:hover {
-    border-color: #b3c8ff;
-    box-shadow: 0 8px 22px rgb(99 123 187 / 10%);
+    border-color: color-mix(in srgb, var(--el-color-primary) 45%, var(--panel-border));
+    box-shadow: 0 10px 24px rgb(83 110 168 / 10%);
     transform: translateY(-1px);
   }
 
@@ -545,12 +417,16 @@
     align-items: center;
     justify-content: center;
     border-radius: 10px;
-    background: linear-gradient(135deg, #dce9ff 0%, #edf4ff 100%);
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--el-color-primary-light-8) 68%, #fff) 0%,
+      color-mix(in srgb, var(--el-color-primary-light-9) 62%, #fff) 100%
+    );
   }
 
   .summary-icon {
     font-size: 18px;
-    color: #3f63c8;
+    color: var(--el-color-primary);
   }
 
   .summary-body {
@@ -569,6 +445,15 @@
     font-weight: 600;
     line-height: 1.2;
     word-break: break-word;
+  }
+
+  .panel-card {
+    margin-bottom: 12px;
+    border: 1px solid var(--panel-border);
+
+    :deep(.el-card__body) {
+      padding: 14px;
+    }
   }
 
   .panel-title-wrap {
@@ -593,15 +478,11 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .event-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
   .switch-item {
     min-height: 46px;
     padding: 10px 12px;
     border-radius: 10px;
-    border: 1px solid var(--el-border-color-lighter);
+    border: 1px solid var(--panel-border);
     background: var(--el-fill-color-extra-light);
     display: flex;
     align-items: center;
@@ -615,97 +496,51 @@
     color: var(--el-text-color-primary);
   }
 
-  .quiet-threshold-wrap {
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-  }
-
-  .quiet-threshold-section {
-    padding: 14px;
-    border-radius: 12px;
-    border: 1px solid var(--el-border-color-lighter);
-    background: var(--el-bg-color-overlay);
-
-    :deep(.el-row) {
-      row-gap: 12px;
+  .settings-form {
+    :deep(.el-form-item) {
+      margin-bottom: 14px;
     }
-  }
-
-  .section-subtitle {
-    margin-bottom: 12px;
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--el-text-color-regular);
-  }
-
-  .field-stack {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-
-  .field-card {
-    padding: 10px 12px;
-    border-radius: 10px;
-    border: 1px solid var(--el-border-color-lighter);
-    background: var(--el-fill-color-extra-light);
-  }
-
-  .field-card-lg {
-    min-height: 94px;
-    padding: 13px 12px;
-  }
-
-  .field-label {
-    margin-bottom: 8px;
-    font-size: 12px;
-    color: var(--el-text-color-secondary);
-    line-height: 1.1;
-  }
-
-  .field-inline {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
   }
 
   .w-full {
     width: 100%;
   }
 
+  :deep(.el-input-number) {
+    width: 100%;
+  }
+
+  .aside-sticky {
+    position: sticky;
+    top: 12px;
+  }
+
+  .showdoc-actions {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .showdoc-actions :deep(.el-button) {
+    margin: 0;
+    width: 36px;
+    min-height: 30px;
+    padding: 0;
+  }
+
   .action-grid {
     display: flex;
-    gap: 10px;
+    justify-content: flex-end;
+    align-items: center;
     flex-wrap: wrap;
+    gap: 10px;
   }
 
-  .action-grid :deep(.el-button) {
-    min-width: 88px;
-    padding: 6px 12px;
-    font-size: 14px;
-  }
-
-  .preview-box {
-    padding: 10px 12px;
-    border-radius: 10px;
-    border: 1px dashed #b4c7f5;
-    background: linear-gradient(135deg, #f8fbff 0%, #edf4ff 100%);
-  }
-
-  .preview-title {
-    color: #4d67ad;
-    font-size: 12px;
-  }
-
-  .preview-value {
-    margin-top: 5px;
-    color: #2c4a95;
-    font-size: 14px;
-    font-weight: 600;
-    line-height: 1.45;
-    word-break: break-word;
+  .action-btn {
+    width: auto;
+    min-width: 104px;
+    padding: 0 12px;
+    border-radius: 8px;
   }
 
   .showdoc-dialog {
@@ -720,7 +555,7 @@
     height: 220px;
     object-fit: cover;
     border-radius: 8px;
-    border: 1px solid var(--el-border-color-lighter);
+    border: 1px solid var(--panel-border);
   }
 
   .showdoc-tip {
@@ -731,41 +566,38 @@
     line-height: 1.6;
   }
 
-  :deep(.el-input-number) {
-    width: 100%;
+  @media (max-width: 1280px) {
   }
 
-  @media (max-width: 1280px) {
-    .event-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+  @media (max-width: 1200px) {
+    .aside-sticky {
+      position: static;
     }
   }
 
   @media (max-width: 768px) {
-    .channel-grid,
-    .event-grid {
+    .channel-grid {
       grid-template-columns: 1fr;
-    }
-
-    .quiet-threshold-wrap {
-      gap: 10px;
-    }
-
-    .quiet-threshold-section {
-      padding: 11px;
-
-      :deep(.el-row) {
-        row-gap: 10px;
-      }
-    }
-
-    .field-card-lg {
-      min-height: auto;
-      padding: 11px 10px;
     }
 
     .action-grid {
       justify-content: flex-start;
+      flex-wrap: nowrap;
+      gap: 8px;
+    }
+
+    .action-btn {
+      flex: 0 0 auto;
+      min-width: 88px;
+      height: 32px;
+      padding: 0 10px;
+      font-size: 13px;
+      white-space: nowrap;
+    }
+
+    .action-btn :deep(.el-icon) {
+      display: none;
     }
   }
 </style>
+

@@ -8,17 +8,25 @@
     interface EcommerceBannerData {
       todaySales: number
       todaySalesChangePercent: number
+      todayOrders?: number
+      todayCompleted?: number
+      todayCompletionRate?: number
+      scopeLabel?: string
     }
 
     interface EcommerceTotalOrderVolumeData {
       total: number
       monthGrowthPercent: number
+      failed?: number
+      todayPending?: number
+      todayFailed?: number
       ring: EcommerceNameValueItem[]
     }
 
     interface EcommerceTotalProductsData {
       total: number
       trend: number[]
+      label?: string
     }
 
     interface EcommerceSalesTrendData {
@@ -65,6 +73,10 @@
 
     interface EcommerceAnnualSalesData {
       bars: number[]
+      months?: string[]
+      totalBars?: number[]
+      completedBars?: number[]
+      processingBars?: number[]
       onlineSales: number
       offlineSales: number
     }
@@ -98,12 +110,19 @@
       price: number
       stock: number
       sales: number
+      completed?: number
+      processing?: number
       percentage: number
       color: string
     }
 
     interface EcommerceHotProductsListData {
       list: EcommerceHotProductsListItem[]
+    }
+
+    interface EcommerceScopeData {
+      adminView: boolean
+      uid: number
     }
 
     interface EcommerceData {
@@ -120,6 +139,7 @@
       transactionList: EcommerceTransactionListData
       recentTransaction: EcommerceRecentTransactionData
       hotProductsList: EcommerceHotProductsListData
+      scope?: EcommerceScopeData
     }
   }
 }

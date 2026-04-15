@@ -1,71 +1,70 @@
-/**
- * HTTP 请求封装模块
- * 基于 Axios 封装的 HTTP 请求工具，提供统一的请求/响应处理
- *
- * ## 主要功能
- *
- * - 请求/响应拦截器（自动添加 Token、统一错误处理）
- * - 401 未授权自动登出（带防抖机制）
- * - 请求失败自动重试（可配置）
- * - 统一的成功/错误消息提示
- * - 支持 GET/POST/PUT/DELETE 等常用方法
- *
- * @module utils/http
- * @author Art Design Pro Team
- */
-
-import axios, { AxiosRequestConfig, AxiosResponse, InternalAxiosRequestConfig } from 'axios'
+import axios, {
+  AxiosError,
+  AxiosHeaders,
+  AxiosRequestConfig,
+  AxiosResponse,
+  InternalAxiosRequestConfig
+} from 'axios'
 import { useUserStore } from '@/store/modules/user'
 import { ApiStatus } from './status'
-import { HttpError, handleError, showError, showSuccess } from './error'
+import { ErrorResponse, HttpError, handleError, showError, showSuccess } from './error'
 import { $t } from '@/locales'
 import { BaseResponse } from '@/types'
 
-/** 请求配置常量 */
 const REQUEST_TIMEOUT = 15000
 const LOGOUT_DELAY = 500
 const MAX_RETRIES = 0
 const RETRY_DELAY = 1000
 const UNAUTHORIZED_DEBOUNCE_TIME = 3000
 
-/** 401防抖状态 */
+const { VITE_API_URL, VITE_WITH_CREDENTIALS } = import.meta.env
+
 let isUnauthorizedErrorShown = false
 let unauthorizedTimer: NodeJS.Timeout | null = null
+let refreshPromise: Promise<Api.Auth.RefreshTokenResponse> | null = null
 
-/** 扩展 AxiosRequestConfig */
 interface ExtendedAxiosRequestConfig extends AxiosRequestConfig {
   showErrorMessage?: boolean
   showSuccessMessage?: boolean
+  skipAuthRefresh?: boolean
+  _retryAfterRefresh?: boolean
 }
 
-const { VITE_API_URL, VITE_WITH_CREDENTIALS } = import.meta.env
+const transformJsonResponse = (data: unknown, headers?: Record<string, string>) => {
+  if (typeof data !== 'string') return data
 
-/** Axios实例 */
+  const contentType = headers?.['content-type'] || headers?.['Content-Type']
+  if (!contentType?.includes('application/json')) return data
+
+  try {
+    return JSON.parse(data)
+  } catch {
+    return data
+  }
+}
+
 const axiosInstance = axios.create({
   timeout: REQUEST_TIMEOUT,
   baseURL: VITE_API_URL,
   withCredentials: VITE_WITH_CREDENTIALS === 'true',
   validateStatus: (status) => status >= 200 && status < 300,
-  transformResponse: [
-    (data, headers) => {
-      const contentType = headers['content-type']
-      if (contentType?.includes('application/json')) {
-        try {
-          return JSON.parse(data)
-        } catch {
-          return data
-        }
-      }
-      return data
-    }
-  ]
+  transformResponse: [transformJsonResponse]
 })
 
-/** 请求拦截器 */
+const refreshAxios = axios.create({
+  timeout: REQUEST_TIMEOUT,
+  baseURL: VITE_API_URL,
+  withCredentials: VITE_WITH_CREDENTIALS === 'true',
+  validateStatus: (status) => status >= 200 && status < 300,
+  transformResponse: [transformJsonResponse]
+})
+
 axiosInstance.interceptors.request.use(
   (request: InternalAxiosRequestConfig) => {
     const { accessToken } = useUserStore()
-    if (accessToken) request.headers.set('Authorization', accessToken)
+    if (accessToken) {
+      request.headers.set('Authorization', accessToken)
+    }
 
     if (request.data && !(request.data instanceof FormData) && !request.headers['Content-Type']) {
       request.headers.set('Content-Type', 'application/json')
@@ -80,26 +79,120 @@ axiosInstance.interceptors.request.use(
   }
 )
 
-/** 响应拦截器 */
 axiosInstance.interceptors.response.use(
-  (response: AxiosResponse<BaseResponse>) => {
-    const { code, msg } = response.data
+  async (response: AxiosResponse<BaseResponse>) => {
+    const { code, msg } = response.data || {}
     if (code === ApiStatus.success) return response
-    if (code === ApiStatus.unauthorized) handleUnauthorizedError(msg)
-    throw createHttpError(msg || $t('httpMsg.requestFailed'), code)
+
+    if (code === ApiStatus.unauthorized) {
+      return handleUnauthorizedWithRefresh(response.config as ExtendedAxiosRequestConfig, msg)
+    }
+
+    throw createHttpError(msg || $t('httpMsg.requestFailed'), code || ApiStatus.error)
   },
-  (error) => {
-    if (error.response?.status === ApiStatus.unauthorized) handleUnauthorizedError()
+  async (error: AxiosError<ErrorResponse>) => {
+    if (error.response?.status === ApiStatus.unauthorized) {
+      return handleUnauthorizedWithRefresh(
+        (error.config || {}) as ExtendedAxiosRequestConfig,
+        error.response?.data?.msg
+      )
+    }
     return Promise.reject(handleError(error))
   }
 )
 
-/** 统一创建HttpError */
 function createHttpError(message: string, code: number) {
   return new HttpError(message, code)
 }
 
-/** 处理401错误（带防抖） */
+async function handleUnauthorizedWithRefresh(
+  requestConfig: ExtendedAxiosRequestConfig,
+  message?: string
+) {
+  if (requestConfig.skipAuthRefresh || requestConfig._retryAfterRefresh) {
+    return handleUnauthorizedError(message)
+  }
+
+  try {
+    const refreshed = await refreshAccessToken()
+    const retryConfig: ExtendedAxiosRequestConfig = {
+      ...requestConfig,
+      _retryAfterRefresh: true
+    }
+    const headers = ensureHeaders(retryConfig)
+    headers.set('Authorization', refreshed.token)
+    return axiosInstance.request(retryConfig)
+  } catch (error) {
+    const fallback = error instanceof HttpError ? error.message : message
+    return handleUnauthorizedError(fallback)
+  }
+}
+
+async function refreshAccessToken(): Promise<Api.Auth.RefreshTokenResponse> {
+  if (refreshPromise) {
+    return refreshPromise
+  }
+
+  const userStore = useUserStore()
+  const currentRefreshToken = userStore.refreshToken
+  if (!currentRefreshToken) {
+    throw createHttpError($t('httpMsg.unauthorized'), ApiStatus.unauthorized)
+  }
+
+  refreshPromise = (async () => {
+    try {
+      const response = await refreshAxios.request<BaseResponse<Api.Auth.RefreshTokenResponse>>({
+        url: '/api/auth/refresh',
+        method: 'POST',
+        data: JSON.stringify({ refreshToken: currentRefreshToken }),
+        headers: {
+          'Content-Type': 'application/json'
+        }
+      })
+
+      const payload = response.data
+      const token = payload?.data?.token
+      const refreshToken = payload?.data?.refreshToken
+      if (
+        payload?.code !== ApiStatus.success ||
+        !token ||
+        typeof token !== 'string' ||
+        !refreshToken ||
+        typeof refreshToken !== 'string'
+      ) {
+        const code = payload?.code || ApiStatus.unauthorized
+        const msg = payload?.msg || $t('httpMsg.unauthorized')
+        throw createHttpError(msg, code)
+      }
+
+      userStore.setToken(token, refreshToken)
+      userStore.setLoginStatus(true)
+      return payload.data
+    } catch (error) {
+      if (axios.isAxiosError(error)) {
+        if (error.response?.status === ApiStatus.unauthorized) {
+          throw createHttpError($t('httpMsg.unauthorized'), ApiStatus.unauthorized)
+        }
+        throw handleError(error as AxiosError<ErrorResponse>)
+      }
+      throw error
+    } finally {
+      refreshPromise = null
+    }
+  })()
+
+  return refreshPromise
+}
+
+function ensureHeaders(config: AxiosRequestConfig): AxiosHeaders {
+  if (config.headers instanceof AxiosHeaders) {
+    return config.headers
+  }
+  const headers = new AxiosHeaders(config.headers as any)
+  config.headers = headers
+  return headers
+}
+
 function handleUnauthorizedError(message?: string): never {
   const normalizedMessage = normalizeUnauthorizedMessage(message)
   const error = createHttpError(normalizedMessage, ApiStatus.unauthorized)
@@ -107,11 +200,8 @@ function handleUnauthorizedError(message?: string): never {
   if (!isUnauthorizedErrorShown) {
     isUnauthorizedErrorShown = true
     logOut()
-
     unauthorizedTimer = setTimeout(resetUnauthorizedError, UNAUTHORIZED_DEBOUNCE_TIME)
-
     showError(error, true)
-    throw error
   }
 
   throw error
@@ -132,21 +222,18 @@ function normalizeUnauthorizedMessage(message?: string): string {
   return trimmed
 }
 
-/** 重置401防抖状态 */
 function resetUnauthorizedError() {
   isUnauthorizedErrorShown = false
   if (unauthorizedTimer) clearTimeout(unauthorizedTimer)
   unauthorizedTimer = null
 }
 
-/** 退出登录函数 */
 function logOut() {
   setTimeout(() => {
     useUserStore().logOut()
   }, LOGOUT_DELAY)
 }
 
-/** 是否需要重试 */
 function shouldRetry(statusCode: number) {
   return [
     ApiStatus.requestTimeout,
@@ -157,7 +244,6 @@ function shouldRetry(statusCode: number) {
   ].includes(statusCode)
 }
 
-/** 请求重试逻辑 */
 async function retryRequest<T>(
   config: ExtendedAxiosRequestConfig,
   retries: number = MAX_RETRIES
@@ -173,14 +259,11 @@ async function retryRequest<T>(
   }
 }
 
-/** 延迟函数 */
 function delay(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-/** 请求函数 */
 async function request<T = any>(config: ExtendedAxiosRequestConfig): Promise<T> {
-  // POST | PUT 参数自动填充
   if (
     ['POST', 'PUT'].includes(config.method?.toUpperCase() || '') &&
     config.params &&
@@ -191,24 +274,20 @@ async function request<T = any>(config: ExtendedAxiosRequestConfig): Promise<T> 
   }
 
   try {
-    const res = await axiosInstance.request<BaseResponse<T>>(config)
-
-    // 显示成功消息
-    if (config.showSuccessMessage && res.data.msg) {
-      showSuccess(res.data.msg)
+    const response = await axiosInstance.request<BaseResponse<T>>(config)
+    if (config.showSuccessMessage && response.data.msg) {
+      showSuccess(response.data.msg)
     }
-
-    return res.data.data as T
+    return response.data.data as T
   } catch (error) {
     if (error instanceof HttpError && error.code !== ApiStatus.unauthorized) {
-      const showMsg = config.showErrorMessage !== false
-      showError(error, showMsg)
+      const showMessage = config.showErrorMessage !== false
+      showError(error, showMessage)
     }
     return Promise.reject(error)
   }
 }
 
-/** API方法集合 */
 const api = {
   get<T>(config: ExtendedAxiosRequestConfig) {
     return retryRequest<T>({ ...config, method: 'GET' })

@@ -98,7 +98,7 @@ public class XlphSvcImpl implements XlphSvc {
     );
 
     List<Map<String, Object>> rows = jdbc.queryForList(
-      "SELECT uid, `user`, zcz, money FROM qingka_wangke_user WHERE uid != 1"
+      "SELECT uid, `user`, zcz, money FROM qingka_wangke_user u WHERE " + notSuperUserSql("u.uid")
     );
     List<Map<String, Object>> rankedRows = new ArrayList<>();
     for (Map<String, Object> row : rows) {
@@ -235,6 +235,16 @@ public class XlphSvcImpl implements XlphSvc {
     if (uid == null || uid <= 0) {
       throw new BizException(401, "Unauthorized");
     }
+  }
+
+  private String notSuperUserSql(String uidExpr) {
+    return "NOT EXISTS ("
+      + "SELECT 1 FROM qingka_wangke_user_role ur "
+      + "JOIN qingka_wangke_role r ON r.id = ur.role_id "
+      + "WHERE ur.uid = " + uidExpr + " "
+      + "AND r.status = 1 AND r.enabled = 1 "
+      + "AND UPPER(TRIM(IFNULL(r.role_key, ''))) IN ('R_SUPER','SUPER')"
+      + ")";
   }
 
   private Object firstNonNull(Object first, Object second) {

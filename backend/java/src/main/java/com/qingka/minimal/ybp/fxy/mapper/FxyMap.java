@@ -26,9 +26,35 @@ public class FxyMap {
             + ")";
 
     private final JdbcTemplate jdbcTemplate;
+    private static final String INVITE_LOG_CONDITION =
+            "ifnull(l.type, '') in ('邀请注册', '邀请码注册商户')";
 
     public FxyMap(JdbcTemplate jdbcTemplate) {
         this.jdbcTemplate = jdbcTemplate;
+    }
+
+    public boolean isManager(Integer uid) {
+        if (uid == null || uid <= 0) {
+            return false;
+        }
+        try {
+            Long count = jdbcTemplate.queryForObject(
+                    """
+                    select count(1)
+                    from qingka_wangke_user_role ur
+                    join qingka_wangke_role r on r.id = ur.role_id
+                    where ur.uid = ?
+                      and r.status = 1
+                      and r.enabled = 1
+                      and upper(ifnull(r.role_key, '')) in ('R_SUPER', 'R_ADMIN', 'SUPER', 'ADMIN')
+                    """,
+                    Long.class,
+                    uid
+            );
+            return count != null && count > 0;
+        } catch (Exception ignore) {
+            return false;
+        }
     }
 
     public List<Integer> childUids(Integer parentUid) {
@@ -39,17 +65,34 @@ public class FxyMap {
         return jdbcTemplate.query(sql, (rs, rowNum) -> rs.getInt("uid"), parentUid);
     }
 
-    public Map<String, Object> selectTodayCards(List<Integer> scopedUids, String todayStart, String nextDayStart) {
+    public Map<String, Object> selectTodayCards(
+            List<Integer> scopedUids,
+            String todayStart,
+            String nextDayStart,
+            String yesterdayStart
+    ) {
         StringBuilder sql = new StringBuilder("""
                 select
                   sum(case when ifnull(l.type, '') = '查课' then 1 else 0 end) as today_check,
-                  sum(case when ifnull(l.type, '') = '添加任务' then 1 else 0 end) as today_addtask
+                  sum(case when ifnull(l.type, '') = '添加任务' then 1 else 0 end) as today_addtask,
+                  sum(case when __LOG_TIME__ >= ? and __LOG_TIME__ < ? and ifnull(l.type, '') = '查课' then 1 else 0 end) as yesterday_check,
+                  sum(case when __LOG_TIME__ >= ? and __LOG_TIME__ < ? and ifnull(l.type, '') = '添加任务' then 1 else 0 end) as yesterday_addtask,
+                  sum(case when __INVITE_COND__ then 1 else 0 end) as today_invite,
+                  sum(case when __LOG_TIME__ >= ? and __LOG_TIME__ < ? and __INVITE_COND__ then 1 else 0 end) as yesterday_invite
                 from qingka_wangke_log l
                 where __LOG_TIME__ >= ?
                   and __LOG_TIME__ < ?
-                """.replace("__LOG_TIME__", LOG_TIME));
+                """
+                .replace("__LOG_TIME__", LOG_TIME)
+                .replace("__INVITE_COND__", INVITE_LOG_CONDITION));
 
         List<Object> args = new ArrayList<>();
+        args.add(yesterdayStart);
+        args.add(todayStart);
+        args.add(yesterdayStart);
+        args.add(todayStart);
+        args.add(yesterdayStart);
+        args.add(todayStart);
         args.add(todayStart);
         args.add(nextDayStart);
         appendUidFilter(sql, args, "l", scopedUids);
@@ -60,19 +103,27 @@ public class FxyMap {
             List<Integer> scopedUids,
             String todayStart,
             String nextDayStart,
+            String yesterdayStart,
             String weekStart,
             String nextWeekStart,
             String monthStart,
-            String nextMonthStart
+            String nextMonthStart,
+            String lastMonthStart
     ) {
         StringBuilder sql = new StringBuilder("""
                 select
                   sum(case when __ORD_TIME__ >= ? and __ORD_TIME__ < ? then 1 else 0 end) as week_orders,
                   sum(case when __ORD_TIME__ >= ? and __ORD_TIME__ < ? then 1 else 0 end) as month_orders,
+                  sum(case when __ORD_TIME__ >= ? and __ORD_TIME__ < ? then 1 else 0 end) as today_orders,
+                  sum(case when __ORD_TIME__ >= ? and __ORD_TIME__ < ? then 1 else 0 end) as yesterday_orders,
                   sum(case when __ORD_TIME__ >= ? and __ORD_TIME__ < ? then cast(ifnull(nullif(o.fees, ''), '0') as decimal(18,2)) else 0 end) as today_fee,
+                  sum(case when __ORD_TIME__ >= ? and __ORD_TIME__ < ? then cast(ifnull(nullif(o.fees, ''), '0') as decimal(18,2)) else 0 end) as yesterday_fee,
                   sum(cast(ifnull(nullif(o.fees, ''), '0') as decimal(18,2))) as total_fee,
                   count(*) as total,
-                  sum(case when ifnull(o.dockstatus, '0') = '1' then 1 else 0 end) as completed
+                  sum(case when ifnull(o.dockstatus, '0') = '1' then 1 else 0 end) as completed,
+                  sum(case when __ORD_TIME__ >= ? and __ORD_TIME__ < ? and ifnull(o.dockstatus, '0') = '1' then 1 else 0 end) as month_completed,
+                  sum(case when __ORD_TIME__ >= ? and __ORD_TIME__ < ? then 1 else 0 end) as last_month_orders,
+                  sum(case when __ORD_TIME__ >= ? and __ORD_TIME__ < ? and ifnull(o.dockstatus, '0') = '1' then 1 else 0 end) as last_month_completed
                 from qingka_wangke_order o
                 where __ORD_TIME__ is not null
                 """.replace("__ORD_TIME__", ORD_TIME));
@@ -84,6 +135,18 @@ public class FxyMap {
         args.add(nextMonthStart);
         args.add(todayStart);
         args.add(nextDayStart);
+        args.add(yesterdayStart);
+        args.add(todayStart);
+        args.add(todayStart);
+        args.add(nextDayStart);
+        args.add(yesterdayStart);
+        args.add(todayStart);
+        args.add(monthStart);
+        args.add(nextMonthStart);
+        args.add(lastMonthStart);
+        args.add(monthStart);
+        args.add(lastMonthStart);
+        args.add(monthStart);
         appendUidFilter(sql, args, "o", scopedUids);
         return firstRow(sql, args);
     }
@@ -139,10 +202,10 @@ public class FxyMap {
                   day(__LOG_TIME__) as dd,
                   count(*) as c
                 from qingka_wangke_log l
-                where ifnull(l.type, '') in ('邀请注册', '添加商户')
+                where __INVITE_COND__
                   and __LOG_TIME__ >= ?
                   and __LOG_TIME__ < ?
-                """.replace("__LOG_TIME__", LOG_TIME));
+                """.replace("__LOG_TIME__", LOG_TIME).replace("__INVITE_COND__", INVITE_LOG_CONDITION));
 
         List<Object> args = new ArrayList<>();
         args.add(monthStart);
@@ -150,6 +213,145 @@ public class FxyMap {
         appendUidFilter(sql, args, "l", scopedUids);
         sql.append(" group by dd ");
         return jdbcTemplate.queryForList(sql.toString(), args.toArray());
+    }
+
+    public List<Map<String, Object>> selectMonthOrderTrend(
+            List<Integer> scopedUids,
+            String yearStart,
+            String nextYearStart
+    ) {
+        StringBuilder sql = new StringBuilder("""
+                select
+                  month(__ORD_TIME__) as mm,
+                  count(*) as c
+                from qingka_wangke_order o
+                where __ORD_TIME__ >= ?
+                  and __ORD_TIME__ < ?
+                """.replace("__ORD_TIME__", ORD_TIME));
+        List<Object> args = new ArrayList<>();
+        args.add(yearStart);
+        args.add(nextYearStart);
+        appendUidFilter(sql, args, "o", scopedUids);
+        sql.append(" group by mm order by mm asc ");
+        return jdbcTemplate.queryForList(sql.toString(), args.toArray());
+    }
+
+    public List<Map<String, Object>> selectMonthInviteTrend(
+            List<Integer> scopedUids,
+            String yearStart,
+            String nextYearStart
+    ) {
+        StringBuilder sql = new StringBuilder("""
+                select
+                  month(__LOG_TIME__) as mm,
+                  count(*) as c
+                from qingka_wangke_log l
+                where __INVITE_COND__
+                  and __LOG_TIME__ >= ?
+                  and __LOG_TIME__ < ?
+                """.replace("__LOG_TIME__", LOG_TIME).replace("__INVITE_COND__", INVITE_LOG_CONDITION));
+        List<Object> args = new ArrayList<>();
+        args.add(yearStart);
+        args.add(nextYearStart);
+        appendUidFilter(sql, args, "l", scopedUids);
+        sql.append(" group by mm order by mm asc ");
+        return jdbcTemplate.queryForList(sql.toString(), args.toArray());
+    }
+
+    public List<Map<String, Object>> selectWeekOrderSeries(
+            List<Integer> scopedUids,
+            String weekStart,
+            String nextWeekStart
+    ) {
+        StringBuilder sql = new StringBuilder("""
+                select
+                  weekday(__ORD_TIME__) as wd,
+                  count(*) as order_count,
+                  sum(cast(ifnull(nullif(o.fees, ''), '0') as decimal(18,2))) as fee
+                from qingka_wangke_order o
+                where __ORD_TIME__ >= ?
+                  and __ORD_TIME__ < ?
+                """.replace("__ORD_TIME__", ORD_TIME));
+        List<Object> args = new ArrayList<>();
+        args.add(weekStart);
+        args.add(nextWeekStart);
+        appendUidFilter(sql, args, "o", scopedUids);
+        sql.append(" group by wd ");
+        return jdbcTemplate.queryForList(sql.toString(), args.toArray());
+    }
+
+    public List<Map<String, Object>> selectWeekInviteSeries(
+            List<Integer> scopedUids,
+            String weekStart,
+            String nextWeekStart
+    ) {
+        StringBuilder sql = new StringBuilder("""
+                select
+                  weekday(__LOG_TIME__) as wd,
+                  count(*) as c
+                from qingka_wangke_log l
+                where __INVITE_COND__
+                  and __LOG_TIME__ >= ?
+                  and __LOG_TIME__ < ?
+                """.replace("__LOG_TIME__", LOG_TIME).replace("__INVITE_COND__", INVITE_LOG_CONDITION));
+        List<Object> args = new ArrayList<>();
+        args.add(weekStart);
+        args.add(nextWeekStart);
+        appendUidFilter(sql, args, "l", scopedUids);
+        sql.append(" group by wd ");
+        return jdbcTemplate.queryForList(sql.toString(), args.toArray());
+    }
+
+    public List<Map<String, Object>> selectWeekOrderQuality(
+            List<Integer> scopedUids,
+            String weekStart,
+            String nextWeekStart
+    ) {
+        StringBuilder sql = new StringBuilder("""
+                select
+                  weekday(__ORD_TIME__) as wd,
+                  count(*) as total_count,
+                  sum(case when ifnull(o.dockstatus, '0') = '1' then 1 else 0 end) as completed_count,
+                  sum(case when ifnull(o.dockstatus, '0') in ('2', '4') or ifnull(o.status, '') like '%失败%' then 1 else 0 end) as failed_count
+                from qingka_wangke_order o
+                where __ORD_TIME__ >= ?
+                  and __ORD_TIME__ < ?
+                """.replace("__ORD_TIME__", ORD_TIME));
+        List<Object> args = new ArrayList<>();
+        args.add(weekStart);
+        args.add(nextWeekStart);
+        appendUidFilter(sql, args, "o", scopedUids);
+        sql.append(" group by wd ");
+        return jdbcTemplate.queryForList(sql.toString(), args.toArray());
+    }
+
+    public int countOrdersInRange(List<Integer> scopedUids, String start, String end) {
+        StringBuilder sql = new StringBuilder("""
+                select count(*) as c
+                from qingka_wangke_order o
+                where __ORD_TIME__ >= ?
+                  and __ORD_TIME__ < ?
+                """.replace("__ORD_TIME__", ORD_TIME));
+        List<Object> args = new ArrayList<>();
+        args.add(start);
+        args.add(end);
+        appendUidFilter(sql, args, "o", scopedUids);
+        return toInt(firstRow(sql, args).get("c"));
+    }
+
+    public int countInviteInRange(List<Integer> scopedUids, String start, String end) {
+        StringBuilder sql = new StringBuilder("""
+                select count(*) as c
+                from qingka_wangke_log l
+                where __INVITE_COND__
+                  and __LOG_TIME__ >= ?
+                  and __LOG_TIME__ < ?
+                """.replace("__LOG_TIME__", LOG_TIME).replace("__INVITE_COND__", INVITE_LOG_CONDITION));
+        List<Object> args = new ArrayList<>();
+        args.add(start);
+        args.add(end);
+        appendUidFilter(sql, args, "l", scopedUids);
+        return toInt(firstRow(sql, args).get("c"));
     }
 
     public List<Map<String, Object>> selectHotOrders(List<Integer> scopedUids, String startTime, int limit) {
@@ -214,5 +416,19 @@ public class FxyMap {
             args.add(scopedUids.get(i));
         }
         sql.append(") ");
+    }
+
+    private int toInt(Object value) {
+        if (value == null) {
+            return 0;
+        }
+        if (value instanceof Number number) {
+            return number.intValue();
+        }
+        try {
+            return Integer.parseInt(String.valueOf(value));
+        } catch (Exception ignore) {
+            return 0;
+        }
     }
 }

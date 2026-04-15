@@ -60,8 +60,9 @@ export class RoutePermissionValidator {
     }
 
     for (const menuItem of menuList) {
-      // 跳过隐藏的菜单项
-      if (menuItem.meta?.isHide || !menuItem.path) {
+      // 权限校验需要包含隐藏路由，保证详情页/特殊页刷新后仍可访问。
+      // 仅跳过无 path 的节点。
+      if (!menuItem.path) {
         continue
       }
 

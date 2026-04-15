@@ -7,7 +7,10 @@ export class ComponentLoader {
 
   constructor() {
     // Dynamically import all vue components under views.
-    this.modules = import.meta.glob('../../views/**/*.vue')
+    this.modules = import.meta.glob([
+      '../../views/**/*.vue',
+      '!../../views/**/*.preview.vue'
+    ])
   }
 
   /**
@@ -43,7 +46,7 @@ export class ComponentLoader {
    * Load iframe component.
    */
   loadIframe(): () => Promise<any> {
-    return () => import('@/views/outside/Iframe.vue')
+    return () => import('@/views/system/iframe/index.vue')
   }
 
   /**

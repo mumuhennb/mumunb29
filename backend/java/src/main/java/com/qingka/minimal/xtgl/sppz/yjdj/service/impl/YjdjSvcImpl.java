@@ -2,9 +2,11 @@ package com.qingka.minimal.xtgl.sppz.yjdj.service.impl;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.qingka.minimal.security.AdminRoleSupport;
 import com.qingka.minimal.xtgl.sppz.yjdj.exception.YjdjBizEx;
 import com.qingka.minimal.xtgl.sppz.yjdj.support.YjdjHttpClient;
 import com.qingka.minimal.xtgl.sppz.yjdj.service.YjdjSvc;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -24,6 +26,8 @@ import java.util.stream.Collectors;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -42,10 +46,21 @@ public class YjdjSvcImpl implements YjdjSvc {
   private static final int TASK_KEEP_LIMIT = 80;
   private static final TypeReference<List<Object>> LIST_TYPE = new TypeReference<>() {};
   private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
+  private static final Pattern MONEY_PATTERN = Pattern.compile("(-?\\d+(?:\\.\\d+)?)");
+  private static final String[] BAITAN_BALANCE_ACTIONS = {
+    "getMoney",
+    "getmoney",
+    "money",
+    "balance",
+    "getBalance",
+    "yue",
+    "getYue"
+  };
 
   private final JdbcTemplate jdbc;
   private final YjdjHttpClient gatewayHttpClient;
   private final ObjectMapper objectMapper;
+  private final AdminRoleSupport adminRoleSupport;
 
   private final Map<String, CacheEntry<List<Map<String, Object>>>> remoteClassCache = new ConcurrentHashMap<>();
   private final Map<String, CacheEntry<List<Map<String, Object>>>> remoteCateCache = new ConcurrentHashMap<>();
@@ -56,11 +71,13 @@ public class YjdjSvcImpl implements YjdjSvc {
   public YjdjSvcImpl(
     JdbcTemplate jdbcTemplate,
     YjdjHttpClient gatewayHttpClient,
-    ObjectMapper objectMapper
+    ObjectMapper objectMapper,
+    AdminRoleSupport adminRoleSupport
   ) {
     this.jdbc = jdbcTemplate;
     this.gatewayHttpClient = gatewayHttpClient;
     this.objectMapper = objectMapper;
+    this.adminRoleSupport = adminRoleSupport;
   }
 
   @Override
@@ -611,19 +628,14 @@ public class YjdjSvcImpl implements YjdjSvc {
     int safeHid = safePositiveInt(hid, "missing required parameters");
     Map<String, Object> huoyuan = getHuoyuanByHid(safeHid);
 
-    String url = joinUrl(huoyuan.get("url"), "/api.php?act=getmoney");
-    Map<String, Object> form = new LinkedHashMap<>();
-    form.put("uid", text(huoyuan.get("user")));
-    form.put("key", text(huoyuan.get("pass")));
-
-    Map<String, Object> resp = gatewayHttpClient.postForm(url, form, null);
-    Object balanceObj = resp.get("money");
-    if (balanceObj == null) {
-      Map<String, Object> dataObj = toMap(resp.get("data"));
-      balanceObj = dataObj.get("money");
+    String balanceText;
+    if (isTaishanHuoyuan(huoyuan)) {
+      balanceText = checkTaishanBalance(huoyuan);
+    } else if (isBaitanHuoyuan(huoyuan)) {
+      balanceText = checkBaitanBalance(huoyuan);
+    } else {
+      balanceText = checkLegacyBalance(huoyuan);
     }
-
-    String balanceText = trimToEmpty(balanceObj);
     if (balanceText.isEmpty()) {
       throw new YjdjBizEx(500, "check balance failed");
     }
@@ -641,6 +653,247 @@ public class YjdjSvcImpl implements YjdjSvc {
     out.put("balance", balanceText);
     out.put("name", text(huoyuan.get("name")));
     return out;
+  }
+
+  private String checkLegacyBalance(Map<String, Object> huoyuan) {
+    String url = joinUrl(huoyuan.get("url"), "/api.php?act=getmoney");
+    Map<String, Object> form = new LinkedHashMap<>();
+    form.put("uid", text(huoyuan.get("user")));
+    form.put("key", text(huoyuan.get("pass")));
+
+    Map<String, Object> resp = gatewayHttpClient.postForm(url, form, null);
+    Object balanceObj = resp.get("money");
+    if (balanceObj == null) {
+      Map<String, Object> dataObj = toMap(resp.get("data"));
+      balanceObj = dataObj.get("money");
+    }
+    return normalizeMoneyCandidate(balanceObj);
+  }
+
+  private String checkTaishanBalance(Map<String, Object> huoyuan) {
+    String baseUrl = trimToEmpty(huoyuan.get("url"));
+    String admin = trimToEmpty(huoyuan.get("user"));
+    String pass = trimToEmpty(huoyuan.get("pass"));
+    if (admin.isEmpty()) {
+      admin = pass;
+    }
+    String token = trimToEmpty(huoyuan.get("token"));
+    if (token.isEmpty()) {
+      token = pass;
+    }
+
+    String primaryUrl = joinUrl(normalizeTaishanBaseUrl(baseUrl), "get_userrow");
+    Map<String, Object> payload = new LinkedHashMap<>();
+    payload.put("admin", admin);
+    payload.put("token", token);
+
+    Map<String, Object> resp = gatewayHttpClient.postJson(primaryUrl, payload, taishanAuthHeaders(token));
+    String balance = extractTaishanBalance(resp);
+    if (!balance.isEmpty()) {
+      return balance;
+    }
+
+    String fallbackUrl = joinUrl(baseUrl, "/sxdk/api.php?act=get_userrow");
+    resp = gatewayHttpClient.postForm(fallbackUrl, Map.of(), taishanAuthHeaders(token));
+    balance = extractTaishanBalance(resp);
+    if (!balance.isEmpty()) {
+      return balance;
+    }
+
+    throw new YjdjBizEx(500, "check taishan balance failed: " + remoteErrorText(resp));
+  }
+
+  private String checkBaitanBalance(Map<String, Object> huoyuan) {
+    String baseUrl = normalizeBaitanBaseUrl(trimToEmpty(huoyuan.get("url")));
+    String token = firstNonEmpty(huoyuan.get("token"), huoyuan.get("pass"));
+    Map<String, String> headers = taishanAuthHeaders(token);
+    Map<String, Object> lastResp = null;
+
+    for (String action : BAITAN_BALANCE_ACTIONS) {
+      String url = joinUrl(baseUrl, action);
+      Map<String, Object> resp = gatewayHttpClient.postJson(url, Map.of(), headers);
+      lastResp = resp;
+      String money = extractTaishanBalance(resp);
+      if (!money.isEmpty()) {
+        return money;
+      }
+    }
+
+    Map<String, Object> form = new LinkedHashMap<>();
+    form.put("uid", firstNonEmpty(huoyuan.get("user"), huoyuan.get("uid")));
+    form.put("key", firstNonEmpty(huoyuan.get("pass"), huoyuan.get("token")));
+
+    Map<String, Object> respMoney = gatewayHttpClient.postForm(
+      joinUrl(huoyuan.get("url"), "/api.php?act=money"),
+      form,
+      null
+    );
+    String money = extractTaishanBalance(respMoney);
+    if (!money.isEmpty()) {
+      return money;
+    }
+
+    Map<String, Object> respGetMoney = gatewayHttpClient.postForm(
+      joinUrl(huoyuan.get("url"), "/api.php?act=getmoney"),
+      form,
+      null
+    );
+    money = extractTaishanBalance(respGetMoney);
+    if (!money.isEmpty()) {
+      return money;
+    }
+
+    if (lastResp == null || lastResp.isEmpty()) {
+      lastResp = respGetMoney;
+    }
+    throw new YjdjBizEx(500, "check baitan balance failed: " + remoteErrorText(lastResp));
+  }
+
+  private boolean isTaishanHuoyuan(Map<String, Object> huoyuan) {
+    String pt = trimToEmpty(huoyuan.get("pt")).toLowerCase(Locale.ROOT);
+    return pt.contains("taishan");
+  }
+
+  private boolean isBaitanHuoyuan(Map<String, Object> huoyuan) {
+    String pt = trimToEmpty(huoyuan.get("pt")).toLowerCase(Locale.ROOT);
+    return pt.contains("baitan") || pt.contains("摆摊");
+  }
+
+  private Map<String, String> taishanAuthHeaders(String token) {
+    Map<String, String> headers = new LinkedHashMap<>();
+    String safeToken = trimToEmpty(token);
+    if (safeToken.isEmpty()) {
+      return headers;
+    }
+    headers.put("token", safeToken);
+    headers.put("Token", safeToken);
+    headers.put("Authorization", "Bearer " + safeToken);
+    return headers;
+  }
+
+  private String normalizeTaishanBaseUrl(String rawUrl) {
+    String out = trimToEmpty(rawUrl);
+    if (out.isEmpty()) {
+      return out;
+    }
+    String lower = out.toLowerCase(Locale.ROOT);
+    if (lower.endsWith("/copilot")) {
+      return out + "/";
+    }
+    if (lower.contains("/copilot/")) {
+      return out.endsWith("/") ? out : out + "/";
+    }
+    return (out.endsWith("/") ? out : out + "/") + "copilot/";
+  }
+
+  private String normalizeBaitanBaseUrl(String rawUrl) {
+    String out = trimToEmpty(rawUrl);
+    if (out.isEmpty()) {
+      return out;
+    }
+    String lower = out.toLowerCase(Locale.ROOT);
+    if (lower.contains("/api/v2")) {
+      return out.endsWith("/") ? out : out + "/";
+    }
+    return (out.endsWith("/") ? out : out + "/") + "prod-api/api/v2/";
+  }
+
+  private String extractTaishanBalance(Map<String, Object> resp) {
+    if (resp == null || resp.isEmpty()) {
+      return "";
+    }
+    String direct = extractBalanceFromMap(resp);
+    if (!direct.isEmpty()) {
+      return direct;
+    }
+    Map<String, Object> data = toMap(resp.get("data"));
+    direct = extractBalanceFromMap(data);
+    if (!direct.isEmpty()) {
+      return direct;
+    }
+    Map<String, Object> nested = toMap(data.get("data"));
+    direct = extractBalanceFromMap(nested);
+    if (!direct.isEmpty()) {
+      return direct;
+    }
+
+    String message = firstNonBlank(
+      resp.get("msg"),
+      resp.get("message"),
+      data.get("msg"),
+      data.get("message"),
+      nested.get("msg"),
+      nested.get("message"),
+      resp.get("rawBody")
+    );
+    return extractMoneyFromMessage(message);
+  }
+
+  private String extractBalanceFromMap(Map<String, Object> source) {
+    if (source == null || source.isEmpty()) {
+      return "";
+    }
+    String[] keys = { "money", "balance", "yue", "amount" };
+    for (String key : keys) {
+      String out = normalizeMoneyCandidate(source.get(key));
+      if (!out.isEmpty()) {
+        return out;
+      }
+    }
+    return "";
+  }
+
+  private String normalizeMoneyCandidate(Object source) {
+    String text = trimToEmpty(source).replace(",", "");
+    if (text.isEmpty()) {
+      return "";
+    }
+    try {
+      BigDecimal amount = new BigDecimal(text);
+      return amount.stripTrailingZeros().toPlainString();
+    } catch (Exception ignored) {
+      return extractMoneyFromMessage(text);
+    }
+  }
+
+  private String extractMoneyFromMessage(String message) {
+    String text = trimToEmpty(message);
+    if (text.isEmpty()) {
+      return "";
+    }
+
+    String target = text;
+    String lower = text.toLowerCase(Locale.ROOT);
+    int idx = lower.indexOf("余额");
+    if (idx < 0) idx = lower.indexOf("balance");
+    if (idx < 0) idx = lower.indexOf("money");
+    if (idx >= 0 && idx < text.length()) {
+      target = text.substring(idx);
+    }
+
+    Matcher matcher = MONEY_PATTERN.matcher(target);
+    if (!matcher.find()) {
+      return "";
+    }
+    try {
+      BigDecimal amount = new BigDecimal(matcher.group(1));
+      return amount.stripTrailingZeros().toPlainString();
+    } catch (Exception ignored) {
+      return "";
+    }
+  }
+
+  private String firstNonBlank(Object... values) {
+    if (values == null || values.length == 0) {
+      return "";
+    }
+    for (Object value : values) {
+      String text = trimToEmpty(value);
+      if (!text.isEmpty()) {
+        return text;
+      }
+    }
+    return "";
   }
 
   @Override
@@ -1542,7 +1795,7 @@ public class YjdjSvcImpl implements YjdjSvc {
 
   private void ensureAdmin(Integer uid) {
     ensureAuthenticated(uid);
-    if (!Integer.valueOf(1).equals(uid)) {
+    if (!adminRoleSupport.isAdminOrSuper(uid)) {
       throw new YjdjBizEx(403, "No permission");
     }
   }

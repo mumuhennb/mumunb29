@@ -1,5 +1,6 @@
 package com.qingka.minimal.xtgl.sppz.wkkg.service.impl;
 
+import com.qingka.minimal.security.AdminRoleSupport;
 import com.qingka.minimal.xtgl.sppz.wkkg.exception.WkkgBizEx;
 import com.qingka.minimal.xtgl.sppz.wkkg.service.WkkgSvc;
 import java.util.ArrayList;
@@ -30,7 +31,11 @@ public class WkkgSvcImpl implements WkkgSvc {
     "kjxxkg",
     "shoudongjiaojuankg",
     "anquanmoshikg",
-    "zhsrzkg"
+    "zhsrzkg",
+    "kechengzhuanhuankg",
+    "shichangxiugaikg",
+    "zhouqixiugaikg",
+    "yjyxuexijilukg"
   );
 
   private static final Set<String> ALLOW_UPDATE_FIELDS = new LinkedHashSet<>();
@@ -41,10 +46,13 @@ public class WkkgSvcImpl implements WkkgSvc {
   }
 
   private final JdbcTemplate jdbc;
+  private final AdminRoleSupport adminRoleSupport;
   private final Map<String, Boolean> classColumnExists = new ConcurrentHashMap<>();
 
-  public WkkgSvcImpl(JdbcTemplate jdbcTemplate) {
+  public WkkgSvcImpl(JdbcTemplate jdbcTemplate, AdminRoleSupport adminRoleSupport) {
     this.jdbc = jdbcTemplate;
+    this.adminRoleSupport = adminRoleSupport;
+    ensureClassSwitchColumns();
   }
 
   @Override
@@ -331,11 +339,48 @@ public class WkkgSvcImpl implements WkkgSvc {
     });
   }
 
+  private void ensureClassSwitchColumns() {
+    ensureClassSwitchColumn(
+      "kechengzhuanhuankg",
+      "tinyint(1) NOT NULL DEFAULT 0 COMMENT '课程转换显示：0关1开'"
+    );
+    ensureClassSwitchColumn(
+      "shichangxiugaikg",
+      "tinyint(1) NOT NULL DEFAULT 0 COMMENT '改时长显示：0关1开'"
+    );
+    ensureClassSwitchColumn(
+      "zhouqixiugaikg",
+      "tinyint(1) NOT NULL DEFAULT 0 COMMENT '改周期显示：0关1开'"
+    );
+    ensureClassSwitchColumn(
+      "yjyxuexijilukg",
+      "tinyint(1) NOT NULL DEFAULT 0 COMMENT '易教育学习记录显示：0关1开'"
+    );
+  }
+
+  private void ensureClassSwitchColumn(String column, String ddlType) {
+    try {
+      if (hasClassColumn(column)) {
+        return;
+      }
+      jdbc.execute(
+        "ALTER TABLE `qingka_wangke_class` ADD COLUMN `"
+          + column
+          + "` "
+          + ddlType
+          + " AFTER `zhsrzkg`"
+      );
+      classColumnExists.put(column, true);
+    } catch (Exception ignored) {
+      // Keep compatibility with limited DB users.
+    }
+  }
+
   private void ensureAdmin(Integer currentUid) {
     if (currentUid == null || currentUid <= 0) {
       throw new WkkgBizEx(401, "Unauthorized");
     }
-    if (!Integer.valueOf(1).equals(currentUid)) {
+    if (!adminRoleSupport.isAdminOrSuper(currentUid)) {
       throw new WkkgBizEx(403, "No permission");
     }
   }

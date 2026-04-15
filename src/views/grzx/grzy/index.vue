@@ -3,7 +3,7 @@
     <div class="grzy-layout">
       <div class="grzy-left">
         <div class="art-card-sm relative p-9 pb-6 overflow-hidden text-center">
-          <img class="absolute top-0 left-0 w-full h-50 object-cover" src="@imgs/user/bg.webp" />
+          <img class="absolute top-0 left-0 w-full h-50 object-cover" :src="profileCoverUrl" @error="handleCoverError" />
           <img
             class="relative z-10 w-20 h-20 mt-30 mx-auto object-cover border-2 border-white rounded-full"
             :src="avatarUrl"
@@ -160,6 +160,7 @@
   import { computed, onMounted, reactive, ref } from 'vue'
   import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
   import defaultAvatar from '@imgs/user/avatar.webp'
+  import defaultCover from '@imgs/user/bg.webp'
   import { useUserStore } from '@/store/modules/user'
   import {
     closeGrzyApiKey,
@@ -180,6 +181,7 @@
   const savingProfile = ref(false)
   const inviteCodeBusy = ref(false)
   const apiBusy = ref(false)
+  const profileCoverUrl = ref(buildRandomCoverUrl())
 
   const info = ref<GrzyInfo | null>(null)
   const profileFormRef = ref<FormInstance>()
@@ -197,7 +199,22 @@
     notice: ''
   })
 
-  const isAdmin = computed(() => Number(info.value?.uid || userInfo.value?.userId || 0) === 1)
+  const roleKeys = computed(() =>
+    Array.isArray(userStore.info?.roles)
+      ? userStore.info.roles.map((item) =>
+          String(item || '')
+            .trim()
+            .toUpperCase()
+        )
+      : []
+  )
+  const isAdmin = computed(
+    () =>
+      roleKeys.value.includes('R_SUPER') ||
+      roleKeys.value.includes('R_ADMIN') ||
+      roleKeys.value.includes('SUPER') ||
+      roleKeys.value.includes('ADMIN')
+  )
   const displayName = computed(() => info.value?.name || userInfo.value?.userName || info.value?.user || '-')
   const avatarUrl = computed(() => {
     const qq = info.value?.qq || info.value?.user || ''
@@ -219,6 +236,30 @@
   })
   const inviteCodeDisplay = computed(() => (hasInviteCode.value ? String(info.value?.yqm || '').trim() : '未开通'))
   const inviteCodeActionText = computed(() => (hasInviteCode.value ? '刷新' : '开通'))
+
+  const inviteRateMin = computed(() => {
+    const backendMin = Number(info.value?.inviteRateMin)
+    if (Number.isFinite(backendMin) && backendMin >= 0) {
+      return backendMin
+    }
+    const currentRate = Number(info.value?.addprice || 0)
+    const topRate = Number(info.value?.agentTopAddprice || 0)
+    return Math.max(currentRate, topRate, 0)
+  })
+  const apiKeyFreeThreshold = computed(() => {
+    const num = Number(info.value?.apikeyzd)
+    if (!Number.isFinite(num) || num < 0) {
+      return 300
+    }
+    return num
+  })
+  const apiKeyOpenFee = computed(() => {
+    const num = Number(info.value?.apikeyfy)
+    if (!Number.isFinite(num) || num < 0) {
+      return 10
+    }
+    return num
+  })
 
   const profileRules: FormRules = {
     name: [{ required: true, message: '请输入昵称', trigger: 'blur' }],
@@ -249,9 +290,9 @@
             return
           }
           if (!isAdmin.value) {
-            const minRate = Number(info.value?.addprice || 0)
+            const minRate = inviteRateMin.value
             if (num < minRate) {
-              callback(new Error('邀请费率不能低于你的费率'))
+              callback(new Error(`\u9080\u8BF7\u8D39\u7387\u4E0D\u80FD\u4F4E\u4E8E ${minRate.toFixed(2)}`))
               return
             }
           }
@@ -294,6 +335,16 @@
   onMounted(async () => {
     await loadInfo()
   })
+
+  function buildRandomCoverUrl() {
+    return `https://api.528sq.cn/api/comic.php?_t=${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+  }
+
+  function handleCoverError() {
+    if (profileCoverUrl.value !== defaultCover) {
+      profileCoverUrl.value = defaultCover
+    }
+  }
 
   const toFixed2 = (value: unknown) => {
     const num = Number(value || 0)
@@ -355,12 +406,19 @@
 
   const handleOpenKey = async () => {
     const balance = Number(info.value?.money || 0)
-    const feeTip = balance < 300 ? '将扣费 10 元' : '当前余额 >= 300，本次免费'
-    await ElMessageBox.confirm(`${feeTip}，确定开通 Key 吗？`, '开通确认', { type: 'warning' })
+    const freeThreshold = apiKeyFreeThreshold.value
+    const openFee = apiKeyOpenFee.value
+    const needPay = balance < freeThreshold && openFee > 0
+    const feeTip = needPay
+      ? `\u5C06\u6263\u8D39 ${openFee.toFixed(2)} \u5143`
+      : balance >= freeThreshold
+        ? `\u5F53\u524D\u4F59\u989D >= ${freeThreshold.toFixed(2)}\uFF0C\u672C\u6B21\u514D\u8D39`
+        : '\u5F53\u524D\u672A\u6EE1\u5F00\u901A\u8D39\u7528\u914D\u7F6E\u4E3A 0\uFF0C\u672C\u6B21\u514D\u8D39'
+    await ElMessageBox.confirm(`${feeTip}\uFF0C\u786E\u5B9A\u5F00\u901A Key \u5417\uFF1F`, '\u5F00\u901A\u786E\u8BA4', { type: 'warning' })
     apiBusy.value = true
     try {
       const res = await openGrzyApiKey()
-      ElMessage.success(res.msg || '开通成功')
+      ElMessage.success(res.msg || '\u5F00\u901A\u6210\u529F')
       await loadInfo()
     } finally {
       apiBusy.value = false

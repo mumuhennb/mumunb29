@@ -35,6 +35,7 @@
     symbol: 'none',
     symbolSize: 6,
     animationDelay: 200,
+    realtimeMode: false,
 
     // 轴线显示配置
     showAxisLabel: true,
@@ -191,10 +192,14 @@
 
   // 生成图表配置
   const generateChartOptions = (isInitial = false): EChartsOption => {
+    const isRealtime = props.realtimeMode
+    const duration = isInitial ? 0 : isRealtime ? 260 : 1300
     const options: EChartsOption = {
       animation: true,
-      animationDuration: isInitial ? 0 : 1300,
-      animationDurationUpdate: isInitial ? 0 : 1300,
+      animationDuration: duration,
+      animationDurationUpdate: duration,
+      animationEasing: isRealtime ? 'linear' : 'quarticOut',
+      animationEasingUpdate: isRealtime ? 'linear' : 'quarticOut',
       grid: getGridWithLegend(props.showLegend && isMultipleData.value, props.legendPosition, {
         top: 15,
         right: 15,
@@ -307,6 +312,13 @@
     }
   }
 
+  const updateChartForRealtime = () => {
+    clearAnimationTimers()
+    isAnimating.value = false
+    animatedData.value = copyRealData()
+    updateChartOptions(generateChartOptions(false))
+  }
+
   // 空数据检查函数
   const checkIsEmpty = () => {
     // 检查单数据情况
@@ -347,6 +359,10 @@
     onVisible: () => {
       // 当图表变为可见时，检查是否为空数据
       if (!isEmpty.value) {
+        if (props.realtimeMode) {
+          updateChartForRealtime()
+          return
+        }
         initChartWithAnimation()
       }
     },
@@ -355,6 +371,12 @@
 
   // 图表渲染函数（优化：防止动画期间重复触发）
   const renderChart = () => {
+    if (props.realtimeMode) {
+      if (!isEmpty.value) {
+        updateChartForRealtime()
+      }
+      return
+    }
     if (!isAnimating.value && !isEmpty.value) {
       initChartWithAnimation()
     }

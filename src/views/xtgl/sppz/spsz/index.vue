@@ -43,8 +43,14 @@
         </ElFormItem>
         <ElFormItem>
           <ElSpace>
-            <ElButton type="primary" @click="handleSearch">查询</ElButton>
-            <ElButton @click="handleReset">重置</ElButton>
+            <ElButton type="primary" @click="handleSearch">
+              <ArtSvgIcon icon="ri:search-line" class="mr-1" />
+              查询
+            </ElButton>
+            <ElButton @click="handleReset">
+              <ArtSvgIcon icon="ri:restart-line" class="mr-1" />
+              重置
+            </ElButton>
           </ElSpace>
         </ElFormItem>
       </ElForm>
@@ -65,21 +71,38 @@
         v-model:columns="columnChecks"
         v-model:showSearchBar="showSearchBar"
         :loading="loading"
-        layout="refresh,size,fullscreen,columns,settings"
+        layout="search,refresh,size,fullscreen,columns,settings"
         fullClass="spsz-table-card"
         @refresh="handleRefresh"
       >
         <template #left>
           <div class="toolbar">
-            <ElButton type="primary" :icon="Plus" @click="openCreateDialog">新增商品</ElButton>
-            <ElButton @click="batchUpdateStatus(1)">一键上架</ElButton>
-            <ElButton @click="batchUpdateStatus(0)">一键下架</ElButton>
-            <ElButton type="success" plain @click="applyPriceSort">应用改价/排序</ElButton>
-            <ElButton @click="openBatchMoreDialog">批量更多字段</ElButton>
-            <ElButton @click="openSecretDialog">批量密价</ElButton>
-            <ElButton @click="openKeywordDialog">批量关键词</ElButton>
-            <ElButton @click="openSmartSortDialog">智能排序</ElButton>
-            <ElButton type="danger" plain :icon="Delete" @click="batchDelete">批量删除</ElButton>
+            <ElButton type="primary" @click="openCreateDialog">
+              <ArtSvgIcon icon="ri:add-circle-line" class="mr-1" />
+              新增商品
+            </ElButton>
+            <ElDropdown @command="handleBatchCommand">
+              <ElButton>
+                <ArtSvgIcon icon="ri:stack-line" class="mr-1" />
+                批量操作
+                <ElIcon class="el-icon--right"><ArrowDown /></ElIcon>
+              </ElButton>
+              <template #dropdown>
+                <ElDropdownMenu>
+                  <ElDropdownItem command="statusUp">一键上架</ElDropdownItem>
+                  <ElDropdownItem command="statusDown">一键下架</ElDropdownItem>
+                  <ElDropdownItem command="applyPriceSort">应用改价/排序</ElDropdownItem>
+                  <ElDropdownItem command="batchMore" divided>批量更多字段</ElDropdownItem>
+                  <ElDropdownItem command="secret">批量密价</ElDropdownItem>
+                  <ElDropdownItem command="keyword">批量关键词</ElDropdownItem>
+                  <ElDropdownItem command="delete" divided>批量删除</ElDropdownItem>
+                </ElDropdownMenu>
+              </template>
+            </ElDropdown>
+            <ElButton @click="openSmartSortDialog">
+              <ArtSvgIcon icon="ri:sort-asc" class="mr-1" />
+              智能排序
+            </ElButton>
           </div>
         </template>
       </ArtTableHeader>
@@ -105,17 +128,30 @@
         </template>
 
         <template #sortCell="{ row }">
-          <ElInput
-            :model-value="String(row.newSort ?? row.sort ?? '')"
-            :class="['cell-edit-input', { dirty: isDirty(row.cid, 'sort') }]"
+          <ElInputNumber
+            :model-value="toSafeNumber(row.newSort ?? row.sort ?? 0)"
+            :controls="true"
+            :min="0"
+            :step="1"
+            :step-strictly="true"
+            :precision="0"
+            :value-on-clear="0"
+            size="default"
+            :class="['cell-number', { dirty: isDirty(row.cid, 'sort') }]"
             @change="(v) => onSortChange(row, v)"
           />
         </template>
 
         <template #priceCell="{ row }">
-          <ElInput
-            :model-value="String(row.newPrice ?? row.price ?? '')"
-            :class="['cell-edit-input', { dirty: isDirty(row.cid, 'price') }]"
+          <ElInputNumber
+            :model-value="toSafeNumber(row.newPrice ?? row.price ?? 0)"
+            :controls="true"
+            :min="0"
+            :step="0.01"
+            :precision="2"
+            :value-on-clear="0"
+            size="default"
+            :class="['cell-number', { dirty: isDirty(row.cid, 'price') }]"
             @change="(v) => onPriceChange(row, v)"
           />
         </template>
@@ -143,7 +179,9 @@
     <ElDialog
       v-model="editVisible"
       :title="editingId ? '编辑商品' : '新增商品'"
-      width="760px"
+      width="860px"
+      top="6vh"
+      class="spsz-edit-dialog"
       destroy-on-close
     >
       <ElForm
@@ -491,7 +529,7 @@
 </template>
 
 <script setup lang="ts">
-  import { Delete, Plus } from '@element-plus/icons-vue'
+  import { ArrowDown } from '@element-plus/icons-vue'
   import { ElMessage, ElMessageBox } from 'element-plus'
   import type { FormInstance, FormRules } from 'element-plus'
   import type { ColumnOption } from '@/types/component'
@@ -529,10 +567,10 @@
     huoyuan: '',
     shangjiastatus: '' as '' | '0' | '1'
   })
-  const pagination = reactive({ current: 1, size: 15, total: 0 })
+  const pagination = reactive({ current: 1, size: 10, total: 0 })
   const paginationOptions = {
-    pageSizes: [15, 30, 50, 100, 200, 500, 1000, 2000, 5000],
-    align: 'right' as const
+    pageSizes: [10, 20, 30, 50, 100],
+    align: 'center' as const
   }
 
   const columnChecks = ref<ColumnOption<SpszRow>[]>([
@@ -550,18 +588,20 @@
     {
       prop: 'newSort',
       label: '排序',
-      width: 120,
+      minWidth: 170,
       align: 'center',
       useSlot: true,
-      slotName: 'sortCell'
+      slotName: 'sortCell',
+      className: 'num-op-col'
     },
     {
       prop: 'newPrice',
       label: '改价',
-      width: 126,
+      minWidth: 170,
       align: 'center',
       useSlot: true,
-      slotName: 'priceCell'
+      slotName: 'priceCell',
+      className: 'num-op-col'
     },
     { prop: 'price_view', label: '顶价', width: 90, align: 'center' },
     { prop: 'name', label: '产品名称', minWidth: 220, showOverflowTooltip: true },
@@ -726,16 +766,23 @@
     return field === 'sort' ? typeof d?.sort !== 'undefined' : typeof d?.price !== 'undefined'
   }
 
-  function onSortChange(row: SpszRow, v: string | number) {
-    const text = String(v ?? '').trim()
-    if (!text) {
+  function toSafeNumber(value: unknown) {
+    const num = Number(value)
+    if (!Number.isFinite(num)) {
+      return 0
+    }
+    return num
+  }
+
+  function onSortChange(row: SpszRow, v: number | null | undefined) {
+    if (v === null || typeof v === 'undefined') {
       const key = String(row.cid)
       delete dirtyMap[key]?.sort
       if (!dirtyMap[key]?.price) delete dirtyMap[key]
       row.newSort = Number(row.sort || 0)
       return
     }
-    const n = Number(text)
+    const n = Number(v)
     if (!Number.isFinite(n)) return ElMessage.warning('排序必须是数字')
     row.newSort = Math.trunc(n)
     const key = String(row.cid)
@@ -745,16 +792,15 @@
     if (!dirtyMap[key].sort && !dirtyMap[key].price) delete dirtyMap[key]
   }
 
-  function onPriceChange(row: SpszRow, v: string | number) {
-    const textRaw = String(v ?? '').trim()
-    if (!textRaw) {
+  function onPriceChange(row: SpszRow, v: number | null | undefined) {
+    if (v === null || typeof v === 'undefined') {
       const key = String(row.cid)
       delete dirtyMap[key]?.price
       if (!dirtyMap[key]?.sort) delete dirtyMap[key]
       row.newPrice = String(row.price ?? '')
       return
     }
-    const n = Number(textRaw)
+    const n = Number(v)
     if (!Number.isFinite(n)) return ElMessage.warning('价格必须是数字')
     const text = n.toFixed(2)
     row.newPrice = text
@@ -928,6 +974,37 @@
     } catch (error) {
       if (error === 'cancel' || error === 'close') return
       ElMessage.error(errMsg(error, '批量删除失败'))
+    }
+  }
+
+  async function handleBatchCommand(command: string | number | object) {
+    const action = String(command)
+    if (action === 'statusUp') {
+      await batchUpdateStatus(1)
+      return
+    }
+    if (action === 'statusDown') {
+      await batchUpdateStatus(0)
+      return
+    }
+    if (action === 'applyPriceSort') {
+      await applyPriceSort()
+      return
+    }
+    if (action === 'batchMore') {
+      openBatchMoreDialog()
+      return
+    }
+    if (action === 'secret') {
+      openSecretDialog()
+      return
+    }
+    if (action === 'keyword') {
+      openKeywordDialog()
+      return
+    }
+    if (action === 'delete') {
+      await batchDelete()
     }
   }
 
@@ -1190,14 +1267,34 @@
       justify-content: center;
     }
 
-    .cell-edit-input.dirty :deep(.el-input__wrapper) {
+    .cell-number {
+      width: 148px;
+
+      :deep(.el-input__wrapper) {
+        min-height: 38px;
+        padding-top: 0;
+        padding-bottom: 0;
+      }
+
+      :deep(.el-input-number__increase),
+      :deep(.el-input-number__decrease) {
+        width: 30px;
+      }
+    }
+
+    .cell-number.dirty :deep(.el-input__wrapper) {
       box-shadow: 0 0 0 1px #e6a23c inset;
       background: #fff9eb;
     }
 
-    .cell-edit-input :deep(.el-input__wrapper) {
-      border-radius: 10px;
-      transition: box-shadow 0.2s ease;
+    :deep(td.num-op-col .cell) {
+      overflow: visible;
+      text-overflow: clip;
+    }
+
+    :deep(td.num-op-col .cell-number),
+    :deep(td.num-op-col .el-input-number) {
+      overflow: visible;
     }
 
     .dialog-form {
@@ -1226,6 +1323,20 @@
       :deep(.el-textarea__inner:focus) {
         box-shadow: 0 0 0 3px rgb(64 158 255 / 15%);
       }
+    }
+
+    :deep(.spsz-edit-dialog .el-dialog) {
+      max-width: min(860px, 92vw);
+      max-height: 88vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    :deep(.spsz-edit-dialog .el-dialog__body) {
+      max-height: calc(88vh - 130px);
+      overflow: auto;
+      padding-right: 8px;
     }
 
     .preview-text {
@@ -1257,6 +1368,16 @@
       .toolbar :deep(.el-button) {
         flex: 1;
         min-width: 120px;
+      }
+
+      :deep(.spsz-edit-dialog .el-dialog) {
+        width: 94vw !important;
+        max-width: 94vw;
+        margin-top: 4vh !important;
+      }
+
+      :deep(.spsz-edit-dialog .el-dialog__body) {
+        max-height: 70vh;
       }
     }
   }

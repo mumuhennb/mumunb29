@@ -169,6 +169,23 @@ public class GrzyMap {
     return total == null ? 0L : total;
   }
 
+  public boolean hasSuperRole(Integer uid) {
+    if (uid == null || uid <= 0) {
+      return false;
+    }
+    String sql = """
+      SELECT COUNT(1)
+      FROM qingka_wangke_user_role ur
+      JOIN qingka_wangke_role r ON r.id = ur.role_id
+      WHERE ur.uid = ?
+        AND r.status = 1
+        AND r.enabled = 1
+        AND UPPER(TRIM(IFNULL(r.role_key, ''))) IN ('R_SUPER', 'SUPER')
+      """;
+    Integer total = jdbcTemplate.queryForObject(sql, Integer.class, uid);
+    return total != null && total > 0;
+  }
+
   public Map<String, Object> normalizeInfoPayload(Map<String, Object> raw) {
     if (raw == null) {
       return null;

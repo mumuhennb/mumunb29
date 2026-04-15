@@ -34,7 +34,7 @@
     <ElCard shadow="never" class="table-card art-table-card zypz-table-card">
       <template #header>
         <div class="table-header">
-          <h3 class="table-title">职业配置</h3>
+          <h3 class="table-title">质押配置</h3>
           <ElTag type="success" effect="light">{{ pagination.total }} 条</ElTag>
         </div>
       </template>
@@ -69,7 +69,7 @@
         :data="list"
         :columns="tableColumns"
         :pagination="pagination"
-        empty-text="暂无职业配置"
+        empty-text="暂无质押配置"
         empty-height="320px"
         @selection-change="handleSelectionChange"
         @pagination:current-change="handleCurrentChange"
@@ -566,7 +566,7 @@
       return '未登录或登录已过期，请重新登录'
     }
     if (error.code === 403) {
-      return '当前账号无权限访问职业配置'
+      return '当前账号无权限访问质押配置'
     }
     if (error.code === 404) {
       return '接口或记录不存在，请确认后端已更新'

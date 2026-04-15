@@ -19,6 +19,7 @@ public class WebCfg implements WebMvcConfigurer {
                 .excludePathPatterns(
                   "/api/auth/login",
                   "/api/auth/login/**",
+                  "/api/auth/refresh",
                   "/api/auth/register",
                   "/api/auth/register/send-code",
                   "/api/auth/register/**",
@@ -28,7 +29,8 @@ public class WebCfg implements WebMvcConfigurer {
                   "/api/health",
                   "/api/grzx/zxcz/notify_url.php",
                   "/api/grzx/zxcz/return_url.php",
-                  "/api/zxcz/public/**"
+                  "/api/zxcz/public/**",
+                  "/api/install/**"
                 );
     }
 }

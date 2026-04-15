@@ -1,6 +1,7 @@
 package com.qingka.minimal.wkgl.ljxd.mapper;
 
 import java.util.Map;
+import java.util.List;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -94,4 +95,27 @@ public interface OrderTradeMapper {
     LIMIT 1
     """)
   int increaseRepairCount(@Param("uid") Integer uid, @Param("oid") Integer oid, @Param("bstime") String bstime);
+
+  @Select("""
+    SELECT
+      c.cid, c.sort, c.name, c.queryplat, c.getnoun, c.docking, c.noun, c.price, c.yunsuan,
+      c.content, c.status, c.fenlei, c.nocheck,
+      c.gaimi, c.zanting, c.rizhi, c.fankui, c.youxian, c.qiehuanxiangmu,
+      c.zdyfskg, c.zdysckg, c.kjxxkg, c.shoudongjiaojuankg, c.anquanmoshikg, c.zhsrzkg,
+      f.name AS fenleiName,
+      t.orderCount AS orderCount
+    FROM (
+      SELECT cid, COUNT(*) AS orderCount, MAX(oid) AS latestOid
+      FROM qingka_wangke_order
+      WHERE uid = #{uid}
+      GROUP BY cid
+      ORDER BY orderCount DESC, latestOid DESC
+      LIMIT #{limit}
+    ) t
+    INNER JOIN qingka_wangke_class c ON c.cid = t.cid
+    LEFT JOIN qingka_wangke_fenlei f ON f.id = c.fenlei
+    WHERE c.status = 1
+    ORDER BY t.orderCount DESC, c.sort ASC, c.cid DESC
+    """)
+  List<Map<String, Object>> selectTopClassByUser(@Param("uid") Integer uid, @Param("limit") Integer limit);
 }

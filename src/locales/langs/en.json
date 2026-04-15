@@ -146,6 +146,11 @@
     },
     "sliderText": "Please slide to verify",
     "sliderSuccessText": "Verification successful",
+    "captcha": {
+      "refreshTitle": "Refresh captcha",
+      "clickRefreshTitle": "Click to refresh captcha",
+      "alt": "captcha image"
+    },
     "rememberPwd": "Remember password",
     "forgetPwd": "Forgot password",
     "btnText": "Login",
@@ -154,6 +159,11 @@
     "success": {
       "title": "Login successful",
       "message": "Welcome back"
+    },
+    "msg": {
+      "captchaLoadFailed": "Captcha load failed",
+      "captchaRefreshed": "Captcha refreshed, please input again",
+      "loginFailedNoToken": "Login failed - no token received"
     }
   },
   "forgetPassword": {
@@ -184,7 +194,14 @@
     "sendCodeSendingText": "Sending...",
     "sendCodeRetryText": "Resend",
     "submitBtnText": "Submit",
-    "backBtnText": "Back"
+    "backBtnText": "Back",
+    "passwordStrength": {
+      "title": "Password strength",
+      "empty": "Not entered",
+      "weak": "Weak",
+      "medium": "Medium",
+      "strong": "Strong"
+    }
   },
   "register": {
     "title": "Create account",

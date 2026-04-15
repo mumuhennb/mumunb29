@@ -1,6 +1,7 @@
 package com.qingka.minimal.xtgl.zypz.zypz.service.impl;
 
 import com.qingka.minimal.common.PageData;
+import com.qingka.minimal.security.AdminRoleSupport;
 import com.qingka.minimal.xtgl.zypz.zypz.dto.ZypzConfigSaveReq;
 import com.qingka.minimal.xtgl.zypz.zypz.exception.ZypzBizEx;
 import com.qingka.minimal.xtgl.zypz.zypz.mapper.ZypzMap;
@@ -23,9 +24,11 @@ public class ZypzSvcImpl implements ZypzSvc {
   private static final DateTimeFormatter DATETIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
   private final ZypzMap zypzMap;
+  private final AdminRoleSupport adminRoleSupport;
 
-  public ZypzSvcImpl(ZypzMap zypzMap) {
+  public ZypzSvcImpl(ZypzMap zypzMap, AdminRoleSupport adminRoleSupport) {
     this.zypzMap = zypzMap;
+    this.adminRoleSupport = adminRoleSupport;
   }
 
   @Override
@@ -495,7 +498,7 @@ public class ZypzSvcImpl implements ZypzSvc {
 
   private void ensureAdmin(Integer currentUid) {
     ensureAuthenticated(currentUid);
-    if (!Integer.valueOf(1).equals(currentUid)) {
+    if (!adminRoleSupport.isAdminOrSuper(currentUid)) {
       throw new ZypzBizEx(403, "No permission");
     }
   }

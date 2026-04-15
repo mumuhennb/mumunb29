@@ -1,6 +1,7 @@
 package com.qingka.minimal.xtgl.zjgl.czjl.service.impl;
 
 import com.qingka.minimal.common.PageData;
+import com.qingka.minimal.security.AdminRoleSupport;
 import com.qingka.minimal.xtgl.zjgl.czjl.exception.CzjlBizEx;
 import com.qingka.minimal.xtgl.zjgl.czjl.mapper.CzjlMap;
 import com.qingka.minimal.xtgl.zjgl.czjl.service.CzjlSvc;
@@ -21,9 +22,11 @@ public class CzjlSvcImpl implements CzjlSvc {
   private static final String CN_NOT_PAID = "\u652f\u4ed8\u672a\u5b8c\u6210";
 
   private final CzjlMap czjlMap;
+  private final AdminRoleSupport adminRoleSupport;
 
-  public CzjlSvcImpl(CzjlMap czjlMap) {
+  public CzjlSvcImpl(CzjlMap czjlMap, AdminRoleSupport adminRoleSupport) {
     this.czjlMap = czjlMap;
+    this.adminRoleSupport = adminRoleSupport;
   }
 
   @Override
@@ -91,7 +94,7 @@ public class CzjlSvcImpl implements CzjlSvc {
     List<String> whereParts = new ArrayList<>();
     List<Object> args = new ArrayList<>();
 
-    if (!Integer.valueOf(1).equals(uid)) {
+    if (!adminRoleSupport.isAdminOrSuper(uid)) {
       whereParts.add("uid = ?");
       args.add(uid);
     }

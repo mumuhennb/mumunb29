@@ -1,49 +1,26 @@
 ﻿<template>
   <div class="zxcz-scjl-page" v-loading="loading">
     <ElRow :gutter="12" class="stats-row">
-      <ElCol :xs="12" :sm="12" :md="6">
-        <div class="stat-item">
-          <div class="stat-meta">
-            <span class="label">订单总数</span>
-            <span class="stat-icon icon-primary">
-              <ArtSvgIcon icon="ri:file-list-3-line" />
-            </span>
-          </div>
-          <div class="value">{{ stats.orderCount }}</div>
-        </div>
-      </ElCol>
-      <ElCol :xs="12" :sm="12" :md="6">
-        <div class="stat-item">
-          <div class="stat-meta">
-            <span class="label">今日订单</span>
-            <span class="stat-icon icon-warning">
-              <ArtSvgIcon icon="ri:calendar-check-line" />
-            </span>
-          </div>
-          <div class="value">{{ stats.todayOrders }}</div>
-        </div>
-      </ElCol>
-      <ElCol :xs="12" :sm="12" :md="6">
-        <div class="stat-item">
-          <div class="stat-meta">
-            <span class="label">支付总额</span>
-            <span class="stat-icon icon-success">
-              <ArtSvgIcon icon="ri:wallet-3-line" />
-            </span>
-          </div>
-          <div class="value money">{{ formatMoney(stats.totalPayAmount) }}</div>
-        </div>
-      </ElCol>
-      <ElCol :xs="12" :sm="12" :md="6">
-        <div class="stat-item">
-          <div class="stat-meta">
-            <span class="label">收入总额</span>
-            <span class="stat-icon icon-info">
-              <ArtSvgIcon icon="ri:money-cny-circle-line" />
-            </span>
-          </div>
-          <div class="value money">{{ formatMoney(stats.totalIncome) }}</div>
-        </div>
+      <ElCol
+        v-for="card in statsCards"
+        :key="card.id"
+        class="stats-col"
+        :xs="24"
+        :sm="6"
+        :md="6"
+        :lg="6"
+        :xl="6"
+      >
+        <ArtStatsCard
+          :icon="card.icon"
+          :iconStyle="card.iconStyle"
+          :title="card.title"
+          :count="card.count"
+          :description="card.description"
+          :decimals="card.decimals"
+          separator=","
+          :showArrow="false"
+        />
       </ElCol>
     </ElRow>
 
@@ -192,7 +169,7 @@
 
   const pagination = reactive({
     current: 1,
-    size: 20,
+    size: 10,
     total: 0
   })
 
@@ -202,6 +179,45 @@
     totalPayAmount: 0,
     totalIncome: 0
   })
+
+  const statsCards = computed(() => [
+    {
+      id: 'orderCount',
+      title: '订单总数',
+      count: Number(stats.orderCount || 0),
+      decimals: 0,
+      description: '累计订单数量',
+      icon: 'ri:file-list-3-line',
+      iconStyle: 'bg-info'
+    },
+    {
+      id: 'todayOrders',
+      title: '今日订单',
+      count: Number(stats.todayOrders || 0),
+      decimals: 0,
+      description: '今日新增订单',
+      icon: 'ri:calendar-check-line',
+      iconStyle: 'bg-warning'
+    },
+    {
+      id: 'totalPayAmount',
+      title: '支付总额',
+      count: Number(stats.totalPayAmount || 0),
+      decimals: 2,
+      description: '单位：元',
+      icon: 'ri:wallet-3-line',
+      iconStyle: 'bg-success'
+    },
+    {
+      id: 'totalIncome',
+      title: '收入总额',
+      count: Number(stats.totalIncome || 0),
+      decimals: 2,
+      description: '单位：元',
+      icon: 'ri:money-cny-circle-line',
+      iconStyle: 'bg-secondary'
+    }
+  ])
 
   const columnChecks = ref<ColumnOption<ScjlItem>[]>([
     { prop: 'operation', label: '操作', width: 120, useSlot: true, align: 'center', disabled: true },
@@ -374,71 +390,37 @@
 
   .stats-row {
     margin: 0;
+    row-gap: 10px;
   }
 
-  .stat-item {
-    padding: 14px;
-    border: 1px solid var(--el-border-color-lighter);
+  .stats-col {
+    display: flex;
+  }
+
+  .stats-col :deep(.art-card) {
+    width: 100%;
+  }
+
+  .stats-row :deep(.art-card) {
+    height: auto;
+    min-height: 108px;
+    padding: 14px 16px;
     border-radius: 12px;
-    background: linear-gradient(
-      135deg,
-      color-mix(in srgb, var(--el-color-primary) 8%, var(--el-bg-color-overlay) 92%) 0%,
-      var(--el-bg-color-overlay) 100%
-    );
-    box-shadow: var(--el-box-shadow-lighter);
+  }
 
-    .stat-meta {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 10px;
-    }
+  .stats-row :deep(.art-card .text-lg) {
+    font-size: 15px;
+    line-height: 1.35;
+  }
 
-    .label {
-      color: var(--el-text-color-secondary);
-      font-size: 13px;
-    }
+  .stats-row :deep(.art-card .text-2xl) {
+    font-size: 27px;
+    line-height: 1.2;
+  }
 
-    .stat-icon {
-      width: 28px;
-      height: 28px;
-      border-radius: 8px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 16px;
-    }
-
-    .icon-primary {
-      color: var(--el-color-primary);
-      background: color-mix(in srgb, var(--el-color-primary) 14%, var(--el-bg-color-overlay) 86%);
-    }
-
-    .icon-warning {
-      color: var(--el-color-warning);
-      background: color-mix(in srgb, var(--el-color-warning) 16%, var(--el-bg-color-overlay) 84%);
-    }
-
-    .icon-success {
-      color: var(--el-color-success);
-      background: color-mix(in srgb, var(--el-color-success) 16%, var(--el-bg-color-overlay) 84%);
-    }
-
-    .icon-info {
-      color: var(--el-color-info);
-      background: color-mix(in srgb, var(--el-color-info) 16%, var(--el-bg-color-overlay) 84%);
-    }
-
-    .value {
-      color: var(--el-text-color-primary);
-      font-size: 26px;
-      font-weight: 700;
-      line-height: 1;
-    }
-
-    .money {
-      color: var(--el-color-success);
-    }
+  .stats-row :deep(.art-card .text-sm) {
+    font-size: 12px;
+    line-height: 1.4;
   }
 
   .search-card,
@@ -488,6 +470,29 @@
   }
 
   @media (max-width: 768px) {
+    .stats-row {
+      row-gap: 12px;
+    }
+
+    .stats-row :deep(.art-card) {
+      min-height: 98px;
+      padding: 12px 14px;
+    }
+
+    .stats-row :deep(.art-card .size-11) {
+      width: 38px;
+      height: 38px;
+      font-size: 17px;
+    }
+
+    .stats-row :deep(.art-card .mr-4) {
+      margin-right: 10px;
+    }
+
+    .stats-row :deep(.art-card .text-2xl) {
+      font-size: 24px;
+    }
+
     .search-form {
       margin-bottom: 0;
     }

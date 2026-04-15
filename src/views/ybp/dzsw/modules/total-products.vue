@@ -3,7 +3,7 @@
     <div class="art-card-header">
       <div class="title">
         <h4 class="text-2xl font-medium">{{ data.total.toLocaleString() }}</h4>
-        <p>商品总数</p>
+        <p>{{ data.label || '近30天活跃课程' }}</p>
       </div>
     </div>
 

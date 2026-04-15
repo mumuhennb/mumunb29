@@ -7,6 +7,7 @@ import com.qingka.minimal.xtgl.jcpz.dsrw.service.DsrwManualRunDispatcher;
 import com.qingka.minimal.xtgl.jcpz.dsrw.service.DsrwSvc;
 import com.qingka.minimal.xtgl.jcpz.dsrw.service.DsrwYwService;
 import com.qingka.minimal.xtgl.jcpz.dsrw.support.DsrwOrderChangeHelper;
+import com.qingka.minimal.xtgl.jcpz.dsrw.worker.DsrwLogCleanupWorker;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -22,15 +23,18 @@ public class DsrwSvcImpl implements DsrwSvc {
   private final DsrwDao dsrwDao;
   private final DsrwYwService dsrwYwService;
   private final DsrwManualRunDispatcher manualRunDispatcher;
+  private final DsrwLogCleanupWorker logCleanupWorker;
 
   public DsrwSvcImpl(
     @Qualifier("xtglJcpzDsrwDao") DsrwDao dsrwDao,
     @Qualifier("xtglJcpzDsrwYwService") DsrwYwService dsrwYwService,
-    @Qualifier("xtglJcpzDsrwManualRunDispatcher") DsrwManualRunDispatcher manualRunDispatcher
+    @Qualifier("xtglJcpzDsrwManualRunDispatcher") DsrwManualRunDispatcher manualRunDispatcher,
+    DsrwLogCleanupWorker logCleanupWorker
   ) {
     this.dsrwDao = dsrwDao;
     this.dsrwYwService = dsrwYwService;
     this.manualRunDispatcher = manualRunDispatcher;
+    this.logCleanupWorker = logCleanupWorker;
   }
 
   @Override
@@ -62,6 +66,7 @@ public class DsrwSvcImpl implements DsrwSvc {
     if (updated <= 0) {
       throw new DsrwBizEx(404, "任务配置不存在");
     }
+    dsrwYwService.invalidateRwPzCache(safeRwbm);
     return true;
   }
 
@@ -76,7 +81,7 @@ public class DsrwSvcImpl implements DsrwSvc {
       throw new DsrwBizEx(400, "任务编码已存在");
     }
 
-    return dsrwDao.createConfig(
+    Long id = dsrwDao.createConfig(
       rwbm,
       requiredText(src.get("rwmc"), "任务名称不能为空"),
       requiredText(src.get("rwlx"), "任务类型不能为空"),
@@ -88,6 +93,8 @@ public class DsrwSvcImpl implements DsrwSvc {
       defaultJson(src.get("kzcs")),
       uid
     );
+    dsrwYwService.invalidateRwPzCache(rwbm);
+    return id;
   }
 
   @Override
@@ -122,6 +129,10 @@ public class DsrwSvcImpl implements DsrwSvc {
       valueOrDefault(src.get("kzcs"), text(current.get("kzcs")).isEmpty() ? "{}" : text(current.get("kzcs"))),
       uid
     );
+    if (updated > 0) {
+      dsrwYwService.invalidateRwPzCache(text(current.get("rwbm")));
+      dsrwYwService.invalidateRwPzCache(rwbm);
+    }
     return updated > 0;
   }
 
@@ -180,6 +191,9 @@ public class DsrwSvcImpl implements DsrwSvc {
         }
       }
     }
+    if (total > 0) {
+      dsrwYwService.invalidateAllRwPzCache();
+    }
     Map<String, Object> out = new LinkedHashMap<>();
     out.put("total", total);
     out.put("success", success);
@@ -214,6 +228,22 @@ public class DsrwSvcImpl implements DsrwSvc {
       throw new DsrwBizEx(400, "当前任务暂不支持手动触发");
     }
     return true;
+  }
+
+  @Override
+  public Map<String, Object> runLogCleanup(Integer uid) {
+    ensureAuth(uid);
+    DsrwLogCleanupWorker.CleanupStats result = logCleanupWorker.runManualWithStats();
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("executed", result.executed());
+    out.put("skipped", result.skipped());
+    out.put("reason", result.reason());
+    out.put("retentionDays", result.retentionDays());
+    out.put("batchSize", result.batchSize());
+    out.put("rounds", result.rounds());
+    out.put("deletedLogs", result.deletedLogs());
+    out.put("deletedDetails", result.deletedDetails());
+    return out;
   }
 
   @Override
@@ -276,7 +306,14 @@ public class DsrwSvcImpl implements DsrwSvc {
   }
 
   @Override
-  public Map<String, Object> getRwRzmx(Integer uid, Long rzid, String mxzt, Integer showChanged) {
+  public Map<String, Object> getRwRzmx(
+    Integer uid,
+    Long rzid,
+    String mxzt,
+    Integer showChanged,
+    Integer page,
+    Integer size
+  ) {
     ensureAuth(uid);
     if (rzid == null || rzid <= 0) {
       throw new DsrwBizEx(400, "日志ID不能为空");
@@ -294,8 +331,17 @@ public class DsrwSvcImpl implements DsrwSvc {
 
     boolean onlyChanged = showChanged != null && showChanged == 1;
     boolean hasChangedColumns = dsrwDao.hasChangedColumns();
+    int safePage = normalizeInt(page, 1, 1, 100000);
+    int safeSize = normalizeInt(size, 200, 1, 1000);
+    long detailTotal = dsrwDao.countLogDetailsByFilter(rzid, mxzt, onlyChanged);
 
-    List<Map<String, Object>> rows = dsrwDao.listLogDetails(rzid, mxzt);
+    List<Map<String, Object>> rows = dsrwDao.listLogDetails(
+      rzid,
+      mxzt,
+      onlyChanged,
+      safePage,
+      safeSize
+    );
     List<Map<String, Object>> list = new ArrayList<>();
     for (Map<String, Object> row : rows) {
       Map<String, Object> item = new LinkedHashMap<>();
@@ -369,6 +415,9 @@ public class DsrwSvcImpl implements DsrwSvc {
     out.put("cgmxsl", cgmxsl);
     out.put("sbmxsl", sbmxsl);
     out.put("hzmxsl", hzmxsl);
+    out.put("detailPage", safePage);
+    out.put("detailSize", safeSize);
+    out.put("detailTotal", detailTotal);
     out.put("list", list);
     return out;
   }

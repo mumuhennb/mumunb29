@@ -3,6 +3,7 @@ package com.qingka.minimal.xtgl.tzpz.tdzh.service.impl;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.qingka.minimal.common.PageData;
+import com.qingka.minimal.security.AdminRoleSupport;
 import com.qingka.minimal.xtgl.tzpz.tdzh.exception.TdzhBizEx;
 import com.qingka.minimal.xtgl.tzpz.tdzh.mapper.TdzhMap;
 import com.qingka.minimal.xtgl.tzpz.tdzh.service.TdzhSvc;
@@ -40,11 +41,18 @@ public class TdzhSvcImpl implements TdzhSvc {
   private final TdzhMap tdzhMap;
   private final ObjectMapper objectMapper;
   private final TdzhNotifyChannelSvc notifyChannelSvc;
+  private final AdminRoleSupport adminRoleSupport;
 
-  public TdzhSvcImpl(TdzhMap tdzhMap, ObjectMapper objectMapper, TdzhNotifyChannelSvc notifyChannelSvc) {
+  public TdzhSvcImpl(
+    TdzhMap tdzhMap,
+    ObjectMapper objectMapper,
+    TdzhNotifyChannelSvc notifyChannelSvc,
+    AdminRoleSupport adminRoleSupport
+  ) {
     this.tdzhMap = tdzhMap;
     this.objectMapper = objectMapper;
     this.notifyChannelSvc = notifyChannelSvc;
+    this.adminRoleSupport = adminRoleSupport;
   }
 
   @Override
@@ -198,7 +206,7 @@ public class TdzhSvcImpl implements TdzhSvc {
     Long id = toLong(source.get("id"), 0L);
     String mbCode = defaultText(trim(text(source.get("mbCode"))), "mb_" + System.currentTimeMillis());
     String mbName = required(source.get("mbName"), "mbName is required");
-    String eventKey = trim(text(source.get("eventKey")));
+    String eventKey = normalizeEventKey(text(source.get("eventKey")));
     String titleTpl = defaultText(trim(text(source.get("titleTpl"))), "系统通知");
     String contentTpl = defaultText(trim(text(source.get("contentTpl"))), "");
     String channelDefault = normalizeChannels(source.get("channelDefault"));
@@ -311,19 +319,24 @@ public class TdzhSvcImpl implements TdzhSvc {
     ensureManager(currentUid);
     int safeLimit = Math.max(1, Math.min(limit, 5000));
     String kw = trim(keyword);
+    String nonAdminWhere = nonAdminUserWhere("u");
     if (kw == null) {
       return tdzhMap.queryForList(
         "SELECT uid,`user`,name,active,email,wxshowdoc,tg_bot_token,tg_chat_id "
-          + "FROM qingka_wangke_user WHERE uid<>1 ORDER BY uid DESC LIMIT ?",
+          + "FROM qingka_wangke_user u WHERE "
+          + nonAdminWhere
+          + " ORDER BY u.uid DESC LIMIT ?",
         safeLimit
       );
     }
     String like = "%" + kw + "%";
     return tdzhMap.queryForList(
       "SELECT uid,`user`,name,active,email,wxshowdoc,tg_bot_token,tg_chat_id "
-        + "FROM qingka_wangke_user "
-        + "WHERE uid<>1 AND (CAST(uid AS CHAR) LIKE ? OR `user` LIKE ? OR name LIKE ? OR email LIKE ?) "
-        + "ORDER BY uid DESC LIMIT ?",
+        + "FROM qingka_wangke_user u "
+        + "WHERE "
+        + nonAdminWhere
+        + " AND (CAST(u.uid AS CHAR) LIKE ? OR u.`user` LIKE ? OR u.name LIKE ? OR u.email LIKE ?) "
+        + "ORDER BY u.uid DESC LIMIT ?",
       like,
       like,
       like,
@@ -343,7 +356,7 @@ public class TdzhSvcImpl implements TdzhSvc {
     String contentTpl = trim(text(source.get("contentTpl")));
     if (mbId != null && mbId > 0) {
       List<Map<String, Object>> tplRows = tdzhMap.queryForList(
-        "SELECT title_tpl,content_tpl,channel_default FROM qingka_wangke_tzmb WHERE id=? LIMIT 1",
+        "SELECT title_tpl,content_tpl,channel_default,event_key FROM qingka_wangke_tzmb WHERE id=? LIMIT 1",
         mbId
       );
       if (!tplRows.isEmpty()) {
@@ -361,14 +374,16 @@ public class TdzhSvcImpl implements TdzhSvc {
     String targetType = defaultText(trim(text(source.get("targetType"))), "multi_user");
     if ("all_agent".equals(targetType)) {
       List<Map<String, Object>> uidRows = tdzhMap.queryForList(
-        "SELECT uid FROM qingka_wangke_user WHERE active='1' AND uid<>1 ORDER BY uid ASC"
+        "SELECT u.uid FROM qingka_wangke_user u WHERE u.active='1' AND "
+          + nonAdminUserWhere("u")
+          + " ORDER BY u.uid ASC"
       );
       targetUids =
         uidRows
           .stream()
           .map((row) -> toInteger(row.get("uid")))
           .filter(Objects::nonNull)
-          .filter((uid) -> uid > 1)
+          .filter((uid) -> uid > 0)
           .distinct()
           .toList();
     } else if ("single_user".equals(targetType) && targetUids.isEmpty()) {
@@ -376,17 +391,11 @@ public class TdzhSvcImpl implements TdzhSvc {
       if (singleUid == null) {
         singleUid = toInteger(source.get("uid"));
       }
-      if (singleUid != null && singleUid > 1) {
+      if (singleUid != null && singleUid > 0) {
         targetUids = List.of(singleUid);
       }
     }
-    targetUids =
-      targetUids
-        .stream()
-        .filter(Objects::nonNull)
-        .filter((uid) -> uid > 1)
-        .distinct()
-        .toList();
+    targetUids = filterNonAdminUids(targetUids);
     if (targetUids.isEmpty()) {
       throw new TdzhBizEx(400, "target users is required");
     }
@@ -597,6 +606,148 @@ public class TdzhSvcImpl implements TdzhSvc {
     return new ArrayList<>(bucket.values());
   }
 
+  @Transactional
+  public void triggerEventForUid(String eventKey, Integer targetUid, Map<String, Object> payload, Integer operatorUid) {
+    if (targetUid == null || targetUid <= 0) {
+      return;
+    }
+    triggerEventForUids(eventKey, List.of(targetUid), payload, operatorUid);
+  }
+
+  @Transactional
+  public void triggerEventForAllActiveUsers(String eventKey, Map<String, Object> payload, Integer operatorUid) {
+    List<Map<String, Object>> rows = tdzhMap.queryForList(
+      "SELECT u.uid FROM qingka_wangke_user u WHERE u.active='1' AND "
+        + nonAdminUserWhere("u")
+        + " ORDER BY u.uid ASC"
+    );
+    List<Integer> uids =
+      rows
+        .stream()
+        .map((row) -> toInteger(row.get("uid")))
+        .filter(Objects::nonNull)
+        .filter((uid) -> uid > 0)
+        .distinct()
+        .toList();
+    if (uids.isEmpty()) {
+      return;
+    }
+    triggerEventForUids(eventKey, uids, payload, operatorUid);
+  }
+
+  @Transactional
+  public void triggerEventForUids(String eventKey, List<Integer> targetUids, Map<String, Object> payload, Integer operatorUid) {
+    String safeEventKey = normalizeEventKey(eventKey);
+    if (safeEventKey == null || targetUids == null || targetUids.isEmpty()) {
+      return;
+    }
+
+    List<Integer> uids = filterNonAdminUids(targetUids);
+    if (uids.isEmpty()) {
+      return;
+    }
+
+    Map<String, Object> template = resolveEventTemplate(safeEventKey);
+    if (template == null) {
+      return;
+    }
+
+    Long mbId = toLong(template.get("id"), null);
+    String titleTpl = defaultText(trim(text(template.get("title_tpl"))), defaultText(text(template.get("titleTpl")), "系统通知"));
+    String contentTpl = defaultText(
+      trim(text(template.get("content_tpl"))),
+      defaultText(text(template.get("contentTpl")), "")
+    );
+    String channelList = normalizeChannels(
+      defaultText(trim(text(template.get("channel_default"))), defaultText(text(template.get("channelDefault")), "showdoc,email,tg"))
+    );
+
+    String taskNo =
+      "EVT"
+        + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"))
+        + ThreadLocalRandom.current().nextInt(100, 1000);
+    String payloadJson = toJson(payload == null ? Map.of() : payload);
+    int channelCount = Math.max(1, parseChannels(channelList).size());
+    int createdUid = operatorUid == null || operatorUid <= 0 ? 1 : operatorUid;
+
+    tdzhMap.update(
+      "INSERT INTO qingka_wangke_tzrw(rw_no,rw_type,trigger_event,mb_id,mb_snapshot_title,mb_snapshot_content,target_type,target_uids,channel_list,payload_json,status,plan_total,sent_success,sent_fail,sent_skip,schedule_time,created_uid,created_name,created_at,updated_at)"
+        + " VALUES(?,?,?, ?,?,?,?,?,?,?, 'pending',?,0,0,0,NULL,?,(SELECT name FROM qingka_wangke_user WHERE uid=? LIMIT 1),NOW(),NOW())",
+      taskNo,
+      "trigger",
+      safeEventKey,
+      mbId,
+      titleTpl,
+      contentTpl,
+      uids.size() == 1 ? "single_user" : "multi_user",
+      toJson(uids),
+      channelList,
+      payloadJson,
+      uids.size() * channelCount,
+      createdUid,
+      createdUid
+    );
+    Long taskId = tdzhMap.queryForLong("SELECT LAST_INSERT_ID()");
+    if (taskId != null && taskId > 0) {
+      runTaskInternal(taskId, false);
+    }
+  }
+
+  private Map<String, Object> resolveEventTemplate(String eventKey) {
+    List<Map<String, Object>> rows = tdzhMap.queryForList(
+      "SELECT id,title_tpl,content_tpl,channel_default FROM qingka_wangke_tzmb WHERE enabled=1 AND event_key=? ORDER BY is_system DESC,sort ASC,id ASC LIMIT 1",
+      eventKey
+    );
+    if (!rows.isEmpty()) {
+      return rows.get(0);
+    }
+    return fallbackEventTemplate(eventKey);
+  }
+
+  private Map<String, Object> fallbackEventTemplate(String eventKey) {
+    String key = normalizeEventKey(eventKey);
+    if (key == null) {
+      return null;
+    }
+    Map<String, Object> tpl = new LinkedHashMap<>();
+    tpl.put("id", null);
+    tpl.put("channelDefault", "showdoc,email,tg");
+    switch (key) {
+      case "login_notice" -> {
+        tpl.put("titleTpl", "【系统通知】账号登录提醒");
+        tpl.put("contentTpl", "账号：{{user}}\n登录IP：{{ip}}\n设备：{{device}}\n时间：{{time}}");
+      }
+      case "logout_notice" -> {
+        tpl.put("titleTpl", "【系统通知】账号退出提醒");
+        tpl.put("contentTpl", "账号：{{user}}\n退出IP：{{ip}}\n设备：{{device}}\n时间：{{time}}");
+      }
+      case "ticket_reply" -> {
+        tpl.put("titleTpl", "【工单回复】工单 {{ticket_no}} 有新回复");
+        tpl.put("contentTpl", "工单号：{{ticket_no}}\n回复人：{{reply_user}}\n回复内容：{{reply_text}}\n时间：{{time}}");
+      }
+      case "new_announcement" -> {
+        tpl.put("titleTpl", "【新公告】{{announcement_title}}");
+        tpl.put("contentTpl", "标题：{{announcement_title}}\n发布时间：{{time}}\n摘要：{{summary}}");
+      }
+      case "invite_register_owner" -> {
+        tpl.put("titleTpl", "【邀请注册】你的邀请码有新用户注册");
+        tpl.put("contentTpl", "邀请码：{{invite_code}}\n新用户：{{new_user}}\n注册时间：{{time}}");
+      }
+      case "password_changed" -> {
+        tpl.put("titleTpl", "【系统通知】密码已修改");
+        tpl.put("contentTpl", "账号：{{user}}\n操作IP：{{ip}}\n时间：{{time}}");
+      }
+      case "password_reset" -> {
+        tpl.put("titleTpl", "【系统通知】密码已重置");
+        tpl.put("contentTpl", "账号：{{user}}\n操作IP：{{ip}}\n时间：{{time}}");
+      }
+      default -> {
+        return null;
+      }
+    }
+    return tpl;
+  }
+
   private Map<String, Object> runTaskInternal(Long taskId, boolean forceRun) {
     List<Map<String, Object>> rows = tdzhMap.queryForList("SELECT * FROM qingka_wangke_tzrw WHERE id=? LIMIT 1", taskId);
     if (rows.isEmpty()) {
@@ -628,11 +779,25 @@ public class TdzhSvcImpl implements TdzhSvc {
     int failed = 0;
     int skipped = 0;
 
+    Map<String, String> payloadVars = parsePayloadVars(task.get("payload_json"));
+
     for (Integer uid : uids) {
       Map<String, Object> user = findUserByUid(uid);
       for (String channel : channels) {
-        SendRet sendRet = sendToUser(user, channel, titleTpl, contentTpl);
-        insertTaskLog(taskId, rwNo, uid, user == null ? "" : defaultText(text(user.get("user")), ""), channel, mbId, sendRet);
+        String renderedTitle = renderTemplate(titleTpl, user, payloadVars);
+        String renderedContent = renderTemplate(contentTpl, user, payloadVars);
+        SendRet sendRet = sendToUser(user, channel, renderedTitle, renderedContent);
+        insertTaskLog(
+          taskId,
+          rwNo,
+          uid,
+          user == null ? "" : defaultText(text(user.get("user")), ""),
+          channel,
+          mbId,
+          renderedTitle,
+          renderedContent,
+          sendRet
+        );
         if ("success".equals(sendRet.status)) {
           success++;
         } else if ("failed".equals(sendRet.status)) {
@@ -674,12 +839,10 @@ public class TdzhSvcImpl implements TdzhSvc {
     return rows.isEmpty() ? null : rows.get(0);
   }
 
-  private SendRet sendToUser(Map<String, Object> user, String channel, String titleTpl, String contentTpl) {
+  private SendRet sendToUser(Map<String, Object> user, String channel, String title, String content) {
     if (user == null || !"1".equals(defaultText(text(user.get("active")), ""))) {
       return SendRet.skip("user not found or disabled");
     }
-    String title = renderByUser(titleTpl, user);
-    String content = renderByUser(contentTpl, user);
     if ("showdoc".equals(channel)) {
       String receiver = trim(text(user.get("wxshowdoc")));
       if (receiver == null) {
@@ -778,7 +941,17 @@ public class TdzhSvcImpl implements TdzhSvc {
     return SendRet.fail(to, null, lastError);
   }
 
-  private void insertTaskLog(Long rwId, String rwNo, Integer uid, String user, String channel, Long mbId, SendRet sendRet) {
+  private void insertTaskLog(
+    Long rwId,
+    String rwNo,
+    Integer uid,
+    String user,
+    String channel,
+    Long mbId,
+    String titleText,
+    String contentText,
+    SendRet sendRet
+  ) {
     tdzhMap.update(
       "INSERT INTO qingka_wangke_tzlog(rw_id,rw_no,uid,`user`,channel,receiver,zh_id,mb_id,title_text,content_text,response_text,attempt_no,status,error_message,send_time,created_at)"
         + " VALUES(?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,NOW())",
@@ -790,8 +963,8 @@ public class TdzhSvcImpl implements TdzhSvc {
       sendRet.receiver,
       sendRet.zhId,
       mbId,
-      "",
-      "",
+      defaultText(titleText, ""),
+      defaultText(contentText, ""),
       sendRet.msg,
       sendRet.status,
       "failed".equals(sendRet.status) || "skipped".equals(sendRet.status) ? sendRet.msg : null,
@@ -1100,28 +1273,48 @@ public class TdzhSvcImpl implements TdzhSvc {
     return PageData.of(list, total, safePage, safeSize);
   }
 
+  private List<Integer> filterNonAdminUids(List<Integer> rawUids) {
+    if (rawUids == null || rawUids.isEmpty()) {
+      return new ArrayList<>();
+    }
+    List<Integer> candidates =
+      rawUids.stream().filter(Objects::nonNull).filter((uid) -> uid > 0).distinct().toList();
+    if (candidates.isEmpty()) {
+      return new ArrayList<>();
+    }
+    List<Map<String, Object>> rows = tdzhMap.queryForList(
+      "SELECT u.uid FROM qingka_wangke_user u WHERE u.uid IN (" + placeholders(candidates.size()) + ") AND " + nonAdminUserWhere("u"),
+      candidates.toArray()
+    );
+    return rows.stream().map((row) -> toInteger(row.get("uid"))).filter(Objects::nonNull).distinct().toList();
+  }
+
+  private String nonAdminUserWhere(String alias) {
+    String safeAlias = trim(alias);
+    String prefix = safeAlias == null ? "u" : safeAlias;
+    return "NOT EXISTS (SELECT 1 FROM qingka_wangke_user_role ur "
+      + "JOIN qingka_wangke_role r ON r.id = ur.role_id "
+      + "WHERE ur.uid = "
+      + prefix
+      + ".uid AND COALESCE(r.status,1)=1 AND COALESCE(r.enabled,1)=1 "
+      + "AND UPPER(TRIM(IFNULL(r.role_key,''))) IN ('R_SUPER','R_ADMIN','SUPER','ADMIN'))";
+  }
+
   private void ensureManager(Integer uid) {
     if (uid == null || uid <= 0) {
       throw new TdzhBizEx(401, "Unauthorized");
     }
-    if (Integer.valueOf(1).equals(uid)) {
-      return;
-    }
-    try {
-      long count = tdzhMap.queryForLong(
-        "SELECT COUNT(*) FROM qingka_wangke_user_role ur "
-          + "JOIN qingka_wangke_role r ON r.id=ur.role_id "
-          + "WHERE ur.uid=? AND r.role_key IN ('super','admin','R_SUPER','R_ADMIN')",
-        uid
-      );
-      if (count <= 0) {
-        throw new TdzhBizEx(403, "No permission");
-      }
-    } catch (TdzhBizEx ex) {
-      throw ex;
-    } catch (Exception ignored) {
+    if (!adminRoleSupport.isAdminOrSuper(uid)) {
       throw new TdzhBizEx(403, "No permission");
     }
+  }
+
+  private String normalizeEventKey(String raw) {
+    String value = trim(raw);
+    if (value == null) {
+      return null;
+    }
+    return value.toLowerCase(Locale.ROOT).replace("-", "_");
   }
 
   private String normalizeChannels(Object raw) {
@@ -1221,6 +1414,10 @@ public class TdzhSvcImpl implements TdzhSvc {
     }
   }
 
+  private int intFlag(Object value) {
+    return toInt(value, 0) == 1 ? 1 : 0;
+  }
+
   private Long toLong(Object value, Long fallback) {
     try {
       return value == null ? fallback : Long.parseLong(String.valueOf(value).trim());
@@ -1284,20 +1481,46 @@ public class TdzhSvcImpl implements TdzhSvc {
       .toList();
   }
 
-  private String renderByUser(String template, Map<String, Object> user) {
-    String output = defaultText(template, "");
-    if (user == null) {
-      return output;
+  private Map<String, String> parsePayloadVars(Object rawPayload) {
+    String payloadText = trim(text(rawPayload));
+    if (payloadText == null) {
+      return Collections.emptyMap();
     }
-    String uid = defaultText(text(user.get("uid")), "");
-    String userName = defaultText(text(user.get("user")), "");
-    String name = defaultText(trim(text(user.get("name"))), userName);
-    String time = LocalDateTime.now().format(DT);
+    try {
+      Map<String, Object> parsed = objectMapper.readValue(payloadText, new TypeReference<Map<String, Object>>() {});
+      if (parsed == null || parsed.isEmpty()) {
+        return Collections.emptyMap();
+      }
+      Map<String, String> vars = new LinkedHashMap<>();
+      for (Map.Entry<String, Object> entry : parsed.entrySet()) {
+        String key = trim(entry.getKey());
+        if (key == null) {
+          continue;
+        }
+        vars.put(key, defaultText(text(entry.getValue()), ""));
+      }
+      return vars;
+    } catch (Exception ignored) {
+      return Collections.emptyMap();
+    }
+  }
+
+  private String renderTemplate(String template, Map<String, Object> user, Map<String, String> payloadVars) {
+    String output = defaultText(template, "");
     Map<String, String> vars = new LinkedHashMap<>();
-    vars.put("uid", uid);
-    vars.put("user", userName);
-    vars.put("name", name);
+    String time = LocalDateTime.now().format(DT);
+    if (user != null) {
+      String uid = defaultText(text(user.get("uid")), "");
+      String userName = defaultText(text(user.get("user")), "");
+      String name = defaultText(trim(text(user.get("name"))), userName);
+      vars.put("uid", uid);
+      vars.put("user", userName);
+      vars.put("name", name);
+    }
     vars.put("time", time);
+    if (payloadVars != null && !payloadVars.isEmpty()) {
+      vars.putAll(payloadVars);
+    }
     for (Map.Entry<String, String> entry : vars.entrySet()) {
       output = output
         .replace("{{" + entry.getKey() + "}}", defaultText(entry.getValue(), ""))

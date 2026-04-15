@@ -1,6 +1,7 @@
 package com.qingka.minimal.xtgl.jcpz.bzpz.service.impl;
 
 import com.qingka.minimal.common.PageData;
+import com.qingka.minimal.security.AdminRoleSupport;
 import com.qingka.minimal.xtgl.jcpz.bzpz.dto.BzpzLbReq;
 import com.qingka.minimal.xtgl.jcpz.bzpz.dto.BzpzSgReq;
 import com.qingka.minimal.xtgl.jcpz.bzpz.entity.BzpzEnt;
@@ -24,9 +25,11 @@ import org.springframework.util.StringUtils;
 public class BzpzSvcImpl implements BzpzSvc {
   private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
   private final BzpzMap bzpzMap;
+  private final AdminRoleSupport adminRoleSupport;
 
-  public BzpzSvcImpl(BzpzMap bzpzMap) {
+  public BzpzSvcImpl(BzpzMap bzpzMap, AdminRoleSupport adminRoleSupport) {
     this.bzpzMap = bzpzMap;
+    this.adminRoleSupport = adminRoleSupport;
   }
 
   @Override
@@ -217,7 +220,7 @@ public class BzpzSvcImpl implements BzpzSvc {
 
   private void ensureAdmin(Integer uid) {
     ensureAuthenticated(uid);
-    if (!Integer.valueOf(1).equals(uid)) {
+    if (!adminRoleSupport.isAdminOrSuper(uid)) {
       throw new BzpzBizEx(403, "No permission");
     }
   }

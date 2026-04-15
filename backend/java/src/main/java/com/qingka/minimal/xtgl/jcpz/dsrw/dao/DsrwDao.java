@@ -1,5 +1,7 @@
 package com.qingka.minimal.xtgl.jcpz.dsrw.dao;
 
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -14,23 +16,28 @@ public class DsrwDao {
   private static final Logger log = LoggerFactory.getLogger(DsrwDao.class);
   private final JdbcTemplate jdbcTemplate;
   private final boolean hasChangedColumns;
+  private final boolean hasHuoyuanOrderSyncColumn;
 
   public DsrwDao(JdbcTemplate jdbcTemplate) {
     this.jdbcTemplate = jdbcTemplate;
-    this.hasChangedColumns = initSchemaMetaSafely();
+    SchemaMeta schemaMeta = initSchemaMetaSafely();
+    this.hasChangedColumns = schemaMeta.hasChangedColumns();
+    this.hasHuoyuanOrderSyncColumn = schemaMeta.hasHuoyuanOrderSyncColumn();
   }
 
-  private boolean initSchemaMetaSafely() {
+  private SchemaMeta initSchemaMetaSafely() {
     try {
       ensureRwPzColumns();
       ensureChangedColumns();
-      return detectChangedColumns();
+      ensureHuoyuanColumns();
+      ensurePerformanceIndexes();
+      return new SchemaMeta(detectChangedColumns(), hasColumn("qingka_wangke_huoyuan", "order_sync_kg"));
     } catch (Exception ex) {
       log.warn(
         "Skip dsrw schema bootstrap at startup because database is not ready: {}",
         ex.getMessage()
       );
-      return false;
+      return new SchemaMeta(false, false);
     }
   }
 
@@ -43,6 +50,7 @@ public class DsrwDao {
     jdbcTemplate.update(sql, "tjddbm", "提交订单", "tjdd", 1, 10, 200, 5, 300, safeUid, safeUid);
     jdbcTemplate.update(sql, "jdtbbm", "同步进度", "jdtb", 1, 60, 500, 5, 200, safeUid, safeUid);
     jdbcTemplate.update(sql, "hytbbm", "货源同步", "hytb", 0, 300, 100, 3, 100, safeUid, safeUid);
+    jdbcTemplate.update(sql, "dktbbm", "打卡同步", "dktb", 0, 600, 200, 3, 190, safeUid, safeUid);
   }
 
   public List<Map<String, Object>> listConfigs(String keyword, String rwlx, Integer sfkq) {
@@ -277,8 +285,24 @@ public class DsrwDao {
     return rows.isEmpty() ? Map.of() : rows.get(0);
   }
 
-  public List<Map<String, Object>> listLogDetails(Long rzid, String mxzt) {
-    SqlAndParams sap = buildDetailWhere(rzid, mxzt);
+  public long countLogDetailsByFilter(Long rzid, String mxzt, boolean onlyChanged) {
+    SqlAndParams sap = buildDetailWhere(rzid, mxzt, onlyChanged);
+    String sql = "SELECT COUNT(1) AS c FROM qingka_wangke_rw_rzmx " + sap.sql;
+    Number cnt = jdbcTemplate.queryForObject(sql, Number.class, sap.params.toArray());
+    return cnt == null ? 0L : cnt.longValue();
+  }
+
+  public List<Map<String, Object>> listLogDetails(
+    Long rzid,
+    String mxzt,
+    boolean onlyChanged,
+    int page,
+    int size
+  ) {
+    SqlAndParams sap = buildDetailWhere(rzid, mxzt, onlyChanged);
+    int safePage = Math.max(page, 1);
+    int safeSize = Math.max(size, 1);
+    int offset = (safePage - 1) * safeSize;
     String sql;
     if (hasChangedColumns) {
       sql =
@@ -288,16 +312,19 @@ public class DsrwDao {
         + "DATE_FORMAT(cjsj, '%Y-%m-%d %H:%i:%s') AS cjsj "
         + "FROM qingka_wangke_rw_rzmx "
         + sap.sql
-        + " ORDER BY id DESC";
+        + " ORDER BY id DESC LIMIT ? OFFSET ?";
     } else {
       sql =
         "SELECT id, rzid, rwbm, ddid, mxzt, mxlx, nr, xqjson, "
         + "DATE_FORMAT(cjsj, '%Y-%m-%d %H:%i:%s') AS cjsj "
         + "FROM qingka_wangke_rw_rzmx "
         + sap.sql
-        + " ORDER BY id DESC";
+        + " ORDER BY id DESC LIMIT ? OFFSET ?";
     }
-    return jdbcTemplate.queryForList(sql, sap.params.toArray());
+    List<Object> params = new ArrayList<>(sap.params);
+    params.add(safeSize);
+    params.add(offset);
+    return jdbcTemplate.queryForList(sql, params.toArray());
   }
 
   public long createRunLog(
@@ -397,6 +424,112 @@ public class DsrwDao {
     return hasChangedColumns;
   }
 
+  public boolean hasHuoyuanOrderSyncColumn() {
+    return hasHuoyuanOrderSyncColumn;
+  }
+
+  public boolean isOrderHuoyuanSyncEnabled(Integer oid) {
+    if (oid == null || oid <= 0) {
+      return false;
+    }
+    try {
+      Integer count;
+      if (hasHuoyuanOrderSyncColumn) {
+        count = jdbcTemplate.queryForObject(
+          """
+          SELECT COUNT(1)
+          FROM qingka_wangke_order o
+          INNER JOIN qingka_wangke_huoyuan h ON h.hid = o.hid
+          WHERE o.oid = ?
+            AND COALESCE(h.order_sync_kg, 1) = 1
+          """,
+          Integer.class,
+          oid
+        );
+      } else {
+        count = jdbcTemplate.queryForObject(
+          """
+          SELECT COUNT(1)
+          FROM qingka_wangke_order o
+          INNER JOIN qingka_wangke_huoyuan h ON h.hid = o.hid
+          WHERE o.oid = ?
+          """,
+          Integer.class,
+          oid
+        );
+      }
+      return count != null && count > 0;
+    } catch (Exception ex) {
+      log.warn("Check order sync switch failed, oid={}, reason={}", oid, ex.getMessage());
+      return true;
+    }
+  }
+
+  public int deleteExpiredLogDetails(int retentionDays, int batchSize) {
+    int safeDays = Math.max(retentionDays, 1);
+    int safeBatchSize = Math.max(batchSize, 1);
+    Timestamp cutoff = Timestamp.valueOf(LocalDateTime.now().minusDays(safeDays));
+    return jdbcTemplate.update(
+      """
+      DELETE m
+      FROM qingka_wangke_rw_rzmx m
+      INNER JOIN (
+        SELECT id
+        FROM qingka_wangke_rw_rz
+        WHERE cfsj < ?
+        ORDER BY id ASC
+        LIMIT ?
+      ) r ON r.id = m.rzid
+      """,
+      cutoff,
+      safeBatchSize
+    );
+  }
+
+  public int deleteExpiredLogs(int retentionDays, int batchSize) {
+    int safeDays = Math.max(retentionDays, 1);
+    int safeBatchSize = Math.max(batchSize, 1);
+    Timestamp cutoff = Timestamp.valueOf(LocalDateTime.now().minusDays(safeDays));
+    return jdbcTemplate.update(
+      """
+      DELETE FROM qingka_wangke_rw_rz
+      WHERE id IN (
+        SELECT id
+        FROM (
+          SELECT id
+          FROM qingka_wangke_rw_rz
+          WHERE cfsj < ?
+          ORDER BY id ASC
+          LIMIT ?
+        ) t
+      )
+      """,
+      cutoff,
+      safeBatchSize
+    );
+  }
+
+  public int deleteOrphanLogDetails(int batchSize) {
+    int safeBatchSize = Math.max(batchSize, 1);
+    return jdbcTemplate.update(
+      """
+      DELETE FROM qingka_wangke_rw_rzmx
+      WHERE id IN (
+        SELECT id
+        FROM (
+          SELECT m.id
+          FROM qingka_wangke_rw_rzmx m
+          LEFT JOIN qingka_wangke_rw_rz r ON r.id = m.rzid
+          WHERE r.id IS NULL
+          ORDER BY m.id ASC
+          LIMIT ?
+        ) t
+      )
+      """,
+      safeBatchSize
+    );
+  }
+
   private SqlAndParams buildLogWhere(String rwbm, String rwlx, String zt, String kssj, String jssj) {
     StringBuilder where = new StringBuilder("WHERE 1=1");
     List<Object> params = new ArrayList<>();
@@ -423,7 +556,7 @@ public class DsrwDao {
     return new SqlAndParams(where.toString(), params);
   }
 
-  private SqlAndParams buildDetailWhere(Long rzid, String mxzt) {
+  private SqlAndParams buildDetailWhere(Long rzid, String mxzt, boolean onlyChanged) {
     StringBuilder where = new StringBuilder("WHERE rzid=?");
     List<Object> params = new ArrayList<>();
     params.add(rzid);
@@ -434,6 +567,9 @@ public class DsrwDao {
       where.append(" AND mxzt='failed'");
     } else if ("summary".equals(safeMxzt)) {
       where.append(" AND mxlx='summary'");
+    }
+    if (onlyChanged && hasChangedColumns) {
+      where.append(" AND `status`=1");
     }
     return new SqlAndParams(where.toString(), params);
   }
@@ -482,6 +618,32 @@ public class DsrwDao {
     );
   }
 
+  private void ensureHuoyuanColumns() {
+    ensureColumn(
+      "qingka_wangke_huoyuan",
+      "order_sync_kg",
+      "ALTER TABLE `qingka_wangke_huoyuan` ADD COLUMN `order_sync_kg` tinyint(1) NOT NULL DEFAULT 1 COMMENT 'order sync switch: 1=on 0=off' AFTER `status`"
+    );
+  }
+
+  private void ensurePerformanceIndexes() {
+    ensureIndex(
+      "qingka_wangke_order",
+      "idx_dockstatus_oid",
+      "CREATE INDEX `idx_dockstatus_oid` ON `qingka_wangke_order` (`dockstatus`, `oid`)"
+    );
+    ensureIndex(
+      "qingka_wangke_order",
+      "idx_dockstatus_status_oid",
+      "CREATE INDEX `idx_dockstatus_status_oid` ON `qingka_wangke_order` (`dockstatus`, `status`, `oid`)"
+    );
+    ensureIndex(
+      "qingka_wangke_rw_rzmx",
+      "idx_rzid_status",
+      "CREATE INDEX `idx_rzid_status` ON `qingka_wangke_rw_rzmx` (`rzid`, `status`)"
+    );
+  }
+
   private void ensureColumn(String table, String column, String ddl) {
     String sql =
       "SELECT COUNT(*) FROM information_schema.COLUMNS "
@@ -497,15 +659,37 @@ public class DsrwDao {
     }
   }
 
-  private boolean detectChangedColumns() {
-    return hasColumn("status") && hasColumn("order_status") && hasColumn("order_process") && hasColumn("order_remarks");
+  private void ensureIndex(String table, String indexName, String ddl) {
+    if (hasIndex(table, indexName)) {
+      return;
+    }
+    try {
+      jdbcTemplate.execute(ddl);
+    } catch (Exception ignore) {
+      // ignore permission/migration conflicts
+    }
   }
 
-  private boolean hasColumn(String column) {
+  private boolean detectChangedColumns() {
+    return hasColumn("qingka_wangke_rw_rzmx", "status")
+      && hasColumn("qingka_wangke_rw_rzmx", "order_status")
+      && hasColumn("qingka_wangke_rw_rzmx", "order_process")
+      && hasColumn("qingka_wangke_rw_rzmx", "order_remarks");
+  }
+
+  private boolean hasColumn(String table, String column) {
     String sql =
       "SELECT COUNT(*) FROM information_schema.COLUMNS "
-      + "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='qingka_wangke_rw_rzmx' AND COLUMN_NAME=?";
-    Integer cnt = jdbcTemplate.queryForObject(sql, Integer.class, column);
+      + "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME=?";
+    Integer cnt = jdbcTemplate.queryForObject(sql, Integer.class, table, column);
+    return cnt != null && cnt > 0;
+  }
+
+  private boolean hasIndex(String table, String indexName) {
+    String sql =
+      "SELECT COUNT(*) FROM information_schema.STATISTICS "
+      + "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND INDEX_NAME=?";
+    Integer cnt = jdbcTemplate.queryForObject(sql, Integer.class, table, indexName);
     return cnt != null && cnt > 0;
   }
 
@@ -533,6 +717,8 @@ public class DsrwDao {
   }
 
   private record SqlAndParams(String sql, List<Object> params) {}
+
+  private record SchemaMeta(boolean hasChangedColumns, boolean hasHuoyuanOrderSyncColumn) {}
 }
 
 

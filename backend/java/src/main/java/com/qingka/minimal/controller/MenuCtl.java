@@ -26,7 +26,7 @@ public class MenuCtl {
     public Resp<List<Map<String, Object>>> menus(HttpServletRequest request) {
         LoginSes session = (LoginSes) request.getAttribute(AuthGate.LOGIN_SESSION_ATTR);
         List<Integer> roleIds = userDao.findRoleIdsByUid(session.getUserId());
-        List<Map<String, Object>> data = menuService.buildMenus(roleIds);
+        List<Map<String, Object>> data = menuService.buildMenus(session.getUserId(), roleIds, session.getRoles());
         return Resp.success(data);
     }
 }

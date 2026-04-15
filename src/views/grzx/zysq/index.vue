@@ -404,7 +404,6 @@
       width: 88,
       align: 'center',
       headerAlign: 'center',
-      fixed: 'right',
       formatter: (row) =>
         canRedeem(row)
           ? h(ArtButtonTable, {
@@ -577,7 +576,7 @@
     gap: 7px;
     font-size: 16px;
     font-weight: 600;
-    color: #24344f;
+    color: var(--el-text-color-primary);
   }
 
   .plan-grid {
@@ -588,10 +587,14 @@
 
   .plan-item {
     border-radius: 12px;
-    border: 1px solid #deebff;
+    border: 1px solid var(--el-border-color-lighter);
     background:
-      radial-gradient(circle at 78% 12%, rgba(77, 156, 255, 0.16), transparent 45%),
-      linear-gradient(180deg, #ffffff 0%, #f7fbff 100%);
+      radial-gradient(circle at 78% 12%, var(--el-color-primary-light-9), transparent 46%),
+      linear-gradient(
+        180deg,
+        var(--el-fill-color-blank) 0%,
+        var(--el-fill-color-extra-light) 100%
+      );
     padding: 12px;
     display: flex;
     flex-direction: column;
@@ -600,8 +603,8 @@
 
     &:hover {
       transform: translateY(-1px);
-      border-color: #bcd8ff;
-      box-shadow: 0 8px 24px rgba(17, 86, 180, 0.08);
+      border-color: var(--el-color-primary-light-5);
+      box-shadow: var(--el-box-shadow-light);
     }
   }
 
@@ -620,7 +623,7 @@
   .plan-name {
     font-size: 15px;
     font-weight: 700;
-    color: #2a3f67;
+    color: var(--el-text-color-primary);
     max-width: 70%;
     overflow: hidden;
     white-space: nowrap;
@@ -638,10 +641,10 @@
     justify-content: space-between;
     align-items: center;
     font-size: 13px;
-    color: #52607a;
+    color: var(--el-text-color-regular);
 
     strong {
-      color: #285cb4;
+      color: var(--el-color-primary);
       font-size: 14px;
     }
   }
@@ -661,18 +664,18 @@
     gap: 6px;
     padding: 3px 8px;
     border-radius: 999px;
-    border: 1px solid #d8e5ff;
-    background: rgba(47, 111, 228, 0.08);
+    border: 1px solid var(--el-border-color);
+    background: var(--el-color-primary-light-9);
     white-space: nowrap;
 
     .countdown-label {
       font-size: 12px;
-      color: #4f5e79;
+      color: var(--el-text-color-secondary);
     }
 
     strong {
       font-size: 12px;
-      color: #285cb4;
+      color: var(--el-color-primary);
       font-weight: 700;
     }
   }

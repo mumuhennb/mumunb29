@@ -361,11 +361,11 @@
   })
 
   const taskQuery = reactive({ keyword: '', status: '' })
-  const taskPage = reactive({ current: 1, size: 20, total: 0 })
+  const taskPage = reactive({ current: 1, size: 10, total: 0 })
   const taskList = ref<FszxTaskItem[]>([])
 
   const logQuery = reactive({ keyword: '', uid: '', taskId: '', channel: '', status: '' })
-  const logPage = reactive({ current: 1, size: 20, total: 0 })
+  const logPage = reactive({ current: 1, size: 10, total: 0 })
   const logList = ref<FszxLogItem[]>([])
 
   const pendingTaskCount = computed(
@@ -706,7 +706,7 @@
   .pager {
     margin-top: 12px;
     display: flex;
-    justify-content: flex-end;
+    justify-content: center;
   }
 
   .w-260 {

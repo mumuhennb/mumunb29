@@ -29,16 +29,36 @@ export const handleMenuJump = (item: AppRouteRecord, jumpToFirst: boolean = fals
     return pushByPath(item.path)
   }
 
-  const findFirstLeafMenu = (items: AppRouteRecord[]): AppRouteRecord => {
+  const isNavigableRoute = (route: AppRouteRecord): boolean => {
+    return !!(
+      !route.meta?.isHide &&
+      ((route.path && route.path.trim()) || route.meta?.link || route.meta?.isIframe === true) &&
+      (route.component || route.meta?.link || route.meta?.isIframe === true)
+    )
+  }
+
+  const findFirstLeafMenu = (items: AppRouteRecord[]): AppRouteRecord | undefined => {
     for (const child of items) {
-      if (!child.meta.isHide) {
-        return child.children?.length ? findFirstLeafMenu(child.children) : child
+      if (child.meta?.isHide) continue
+
+      if (child.children?.length) {
+        const firstVisibleChild = findFirstLeafMenu(child.children)
+        if (firstVisibleChild) return firstVisibleChild
+      }
+
+      if (isNavigableRoute(child)) {
+        return child
       }
     }
-    return items[0]
+
+    return undefined
   }
 
   const firstChild = findFirstLeafMenu(item.children)
+
+  if (!firstChild) {
+    return pushByPath(item.path)
+  }
 
   if (firstChild.meta?.link) {
     return openExternalLink(firstChild.meta.link)

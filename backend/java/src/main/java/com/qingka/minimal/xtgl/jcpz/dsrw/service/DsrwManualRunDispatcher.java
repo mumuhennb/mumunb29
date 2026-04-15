@@ -1,6 +1,7 @@
 package com.qingka.minimal.xtgl.jcpz.dsrw.service;
 
 import com.qingka.minimal.xtgl.jcpz.dsrw.worker.DsrwHytbWorker;
+import com.qingka.minimal.xtgl.jcpz.dsrw.worker.DsrwDktbWorker;
 import com.qingka.minimal.xtgl.jcpz.dsrw.worker.DsrwJdtbScWorker;
 import com.qingka.minimal.xtgl.jcpz.dsrw.worker.DsrwJdtbXfWorker;
 import com.qingka.minimal.xtgl.jcpz.dsrw.worker.DsrwPlbsScWorker;
@@ -22,6 +23,7 @@ public class DsrwManualRunDispatcher {
   private final DsrwPlbsScWorker plbsScWorker;
   private final DsrwPlbsXfWorker plbsXfWorker;
   private final DsrwHytbWorker hytbWorker;
+  private final DsrwDktbWorker dktbWorker;
 
   public DsrwManualRunDispatcher(
     DsrwTjddScWorker tjddScWorker,
@@ -32,7 +34,8 @@ public class DsrwManualRunDispatcher {
     DsrwPltbXfWorker pltbXfWorker,
     DsrwPlbsScWorker plbsScWorker,
     DsrwPlbsXfWorker plbsXfWorker,
-    DsrwHytbWorker hytbWorker
+    DsrwHytbWorker hytbWorker,
+    DsrwDktbWorker dktbWorker
   ) {
     this.tjddScWorker = tjddScWorker;
     this.tjddXfWorker = tjddXfWorker;
@@ -43,6 +46,7 @@ public class DsrwManualRunDispatcher {
     this.plbsScWorker = plbsScWorker;
     this.plbsXfWorker = plbsXfWorker;
     this.hytbWorker = hytbWorker;
+    this.dktbWorker = dktbWorker;
   }
 
   public boolean dispatch(String rwbm) {
@@ -55,6 +59,7 @@ public class DsrwManualRunDispatcher {
       case "pltbbm" -> runPltb();
       case "plbsbm" -> runPlbs();
       case "hytbbm" -> hytbWorker.runManual();
+      case "dktbbm" -> dktbWorker.runManual();
       default -> false;
     };
   }

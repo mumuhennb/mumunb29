@@ -37,7 +37,7 @@
     <ElCard shadow="never" class="table-card art-table-card zygl-table-card">
       <template #header>
         <div class="table-header">
-          <h3 class="table-title">职业管理</h3>
+          <h3 class="table-title">质押管理</h3>
           <ElTag type="success" effect="light">{{ pagination.total }} 条</ElTag>
         </div>
       </template>
@@ -254,7 +254,7 @@
       return '未登录或登录已过期，请重新登录'
     }
     if (error.code === 403) {
-      return '当前账号无权限访问职业管理'
+      return '当前账号无权限访问质押管理'
     }
     if (error.code === 404) {
       return '接口或记录不存在，请确认后端已更新'

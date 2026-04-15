@@ -26,6 +26,7 @@ export interface HyjkHuoyuanItem {
 
 export interface HyjkHuoyuanResponse {
   data: HyjkHuoyuanItem[]
+  all_fenlei?: Array<{ id?: string; name?: string; fenlei_id?: string; fenlei_name?: string }>
   klsjkg: number
   qzkg: number
   tgkg: number
@@ -139,6 +140,33 @@ export function fetchHyjkSaveConfig(payload: Record<string, unknown>) {
   )
 }
 
+export function fetchHyjkSaveBaseConfig(payload: Record<string, unknown>) {
+  return requestWithFallback<boolean>(
+    '/api/xtgl/sppz/hyjk/config/base',
+    '/api/system/jkhy/config/base',
+    'post',
+    payload
+  )
+}
+
+export function fetchHyjkSaveSourcesConfig(payload: Record<string, unknown>) {
+  return requestWithFallback<boolean>(
+    '/api/xtgl/sppz/hyjk/config/sources',
+    '/api/system/jkhy/config/sources',
+    'post',
+    payload
+  )
+}
+
+export function fetchHyjkSaveRulesConfig(payload: Record<string, unknown>) {
+  return requestWithFallback<boolean>(
+    '/api/xtgl/sppz/hyjk/config/rules',
+    '/api/system/jkhy/config/rules',
+    'post',
+    payload
+  )
+}
+
 export function fetchHyjkClearConfig() {
   return requestWithFallback<boolean>(
     '/api/xtgl/sppz/hyjk/config',
@@ -174,18 +202,30 @@ export function fetchHyjkShowdocQrcode() {
 }
 
 export function fetchHyjkShowdocScanStatus(qrscene: string) {
-  return requestWithFallback<{ status: string; msg?: string; token?: string; url?: string; raw?: any }>(
-    '/api/xtgl/sppz/hyjk/showdoc/scan-status',
-    '/api/system/jkhy/showdoc/scan-status',
-    'post',
-    { qrscene }
-  )
+  return requestWithFallback<{
+    status: string
+    msg?: string
+    token?: string
+    url?: string
+    raw?: any
+  }>('/api/xtgl/sppz/hyjk/showdoc/scan-status', '/api/system/jkhy/showdoc/scan-status', 'post', {
+    qrscene
+  })
 }
 
 export function fetchHyjkPrefixExecute() {
   return requestWithFallback<{ all: number; succ: number; fail: number; logs: any[]; msg: string }>(
     '/api/xtgl/sppz/hyjk/prefix/execute',
     '/api/system/jkhy/prefix/execute',
+    'post',
+    {}
+  )
+}
+
+export function fetchHyjkPrefixImpactPreview() {
+  return requestWithFallback<{ all: number; succ: number; fail: number; logs: any[]; msg: string }>(
+    '/api/xtgl/sppz/hyjk/prefix/impact-preview',
+    '/api/system/jkhy/prefix/impact-preview',
     'post',
     {}
   )
@@ -199,4 +239,3 @@ export function fetchHyjkPrefixPreview(name: string, fenleiId: string) {
     { name, fenlei_id: fenleiId }
   )
 }
-

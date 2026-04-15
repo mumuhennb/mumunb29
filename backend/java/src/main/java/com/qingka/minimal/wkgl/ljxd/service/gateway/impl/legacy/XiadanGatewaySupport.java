@@ -11,6 +11,8 @@ public class XiadanGatewaySupport {
   private static final Set<String> SUPPORTED = Set.of(
     "29",
     "xuemei",
+    "axx",
+    "aixuexi",
     "tom",
     "liunian",
     "cy",
@@ -18,6 +20,8 @@ public class XiadanGatewaySupport {
     "yqsl",
     "xg",
     "hzw",
+    "skyriver",
+    "tianhe",
     "yl",
     "xxtgf",
     "29oid"
@@ -41,7 +45,9 @@ public class XiadanGatewaySupport {
     return switch (pt) {
       case "29", "xuemei", "tom", "liunian", "cy", "benz", "yqsl", "xg" ->
         plainAdd(huoyuan, orderRow);
+      case "axx", "aixuexi" -> axxAdd(huoyuan, orderRow);
       case "hzw" -> hzw(huoyuan, orderRow);
+      case "skyriver", "tianhe" -> plainAdd(huoyuan, orderRow);
       case "yl" -> yl(huoyuan, orderRow);
       case "xxtgf" -> LegacyGatewaySupportUtils.ok("下单成功");
       case "29oid" -> order29oid(huoyuan, orderRow);
@@ -96,6 +102,25 @@ public class XiadanGatewaySupport {
     if ("true".equalsIgnoreCase(LegacyGatewaySupportUtils.text(orderRow.get("anquan")))) {
       form.put("anquan", "true");
     }
+    return httpClient.postForm(url, form, null);
+  }
+
+  private Map<String, Object> axxAdd(Map<String, Object> huoyuan, Map<String, Object> orderRow) {
+    String url = LegacyGatewaySupportUtils.buildUrl(huoyuan.get("url"), "/api/add");
+    Map<String, Object> form = new LinkedHashMap<>();
+    form.put("token", LegacyGatewaySupportUtils.firstNonBlank(
+      huoyuan.get("token"),
+      huoyuan.get("pass"),
+      huoyuan.get("user")
+    ));
+    form.put("platform", LegacyGatewaySupportUtils.text(orderRow.get("noun")));
+    form.put("school", LegacyGatewaySupportUtils.text(orderRow.get("school")));
+    form.put("user", LegacyGatewaySupportUtils.text(orderRow.get("user")));
+    form.put("pass", LegacyGatewaySupportUtils.text(orderRow.get("pass")));
+    form.put("kcname", LegacyGatewaySupportUtils.text(orderRow.get("kcname")));
+    form.put("kcid", LegacyGatewaySupportUtils.text(orderRow.get("kcid")));
+    form.put("score", LegacyGatewaySupportUtils.text(orderRow.get("score")));
+    form.put("time", LegacyGatewaySupportUtils.text(orderRow.get("shichang")));
     return httpClient.postForm(url, form, null);
   }
 

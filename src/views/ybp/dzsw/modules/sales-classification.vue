@@ -2,8 +2,8 @@
   <div class="art-card p-5 mb-5 h-105 max-sm:mb-4">
     <div class="art-card-header">
       <div class="title">
-        <h4>销售分类</h4>
-        <p>按平台类型</p>
+        <h4>来源分布</h4>
+        <p>按课程/平台名称聚合</p>
       </div>
     </div>
 
@@ -23,7 +23,7 @@
         </div>
         <div>
           <p class="text-lg">¥{{ data.totalRevenue.toLocaleString() }}</p>
-          <span class="text-sm">总收入</span>
+          <span class="text-sm">累计扣费</span>
         </div>
       </div>
       <div class="flex-c">
@@ -32,7 +32,7 @@
         </div>
         <div>
           <p class="text-lg">¥{{ data.netProfit.toLocaleString() }}</p>
-          <span class="text-sm">已完成金额</span>
+          <span class="text-sm">已完成扣费</span>
         </div>
       </div>
     </div>

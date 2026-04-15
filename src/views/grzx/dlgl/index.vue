@@ -17,7 +17,8 @@
         >
           <template #left>
             <ElSpace wrap>
-              <ElButton @click="openAddDialog" v-ripple>新增代理</ElButton>
+              <ElButton @click="openAddDialog" :disabled="!userHtkhEnabled" v-ripple>新增代理</ElButton>
+              <ElTag v-if="!userHtkhEnabled" type="warning" effect="plain">站点已关闭新增代理</ElTag>
               <ElButton v-if="canCrossRecharge" type="success" @click="openCrossDialog" v-ripple>
                 跨户充值
               </ElButton>
@@ -64,6 +65,7 @@
             :key="item.rate"
             :label="`${item.name} [费率:${item.rate}]`"
             :value="item.rate"
+            :disabled="isAddLevelDisabled(item)"
           />
         </ElSelect>
         <div class="mt-2 text-xs text-[var(--el-text-color-secondary)]">{{
@@ -119,7 +121,8 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, h, onMounted, reactive, ref } from 'vue'
+  import { useWindowSize } from '@vueuse/core'
+  import { computed, h, onMounted, reactive, ref, watch } from 'vue'
   import type { FormInstance, FormRules } from 'element-plus'
   import { ElImage, ElMessage, ElMessageBox, ElSwitch, ElTag, ElTooltip } from 'element-plus'
   import ArtButtonTable from '@/components/core/forms/art-button-table/index.vue'
@@ -162,8 +165,7 @@
       : []
   )
   const isManager = computed(() => {
-    const uid = Number(userStore.info?.userId || userStore.info?.profile?.uid || 0)
-    return uid === 1 || roleKeys.value.includes('R_SUPER') || roleKeys.value.includes('R_ADMIN')
+    return roleKeys.value.includes('R_SUPER') || roleKeys.value.includes('R_ADMIN')
   })
   const profileKuahu = computed(() => String(userStore.info?.profile?.kuahu ?? '').trim())
   const crossRechargeEnabled = ref<boolean | null>(null)
@@ -177,12 +179,18 @@
     qq: '',
     status: ''
   })
-  const showSearchBar = ref(false)
+  const { width } = useWindowSize()
+  const isMobile = computed(() => width.value <= 768)
+  const showSearchBar = ref(true)
 
   const levelOptions = ref<DlglLevelItem[]>([])
   const currentAddPrice = ref(0)
   const userKtmoney = ref(0)
   const defaultPass = ref('abc123456')
+  const userHtkhEnabled = ref(true)
+  const flatOpenAllowed = ref(false)
+  const agentFlatOpenExtraFee = ref(0)
+  const apiKeyOpenFee = ref(5)
 
   const selectedRows = ref<AgentRow[]>([])
 
@@ -250,7 +258,7 @@
       apiFn: fetchDlglAgentList,
       apiParams: {
         current: 1,
-        size: 20,
+        size: 10,
         type: 1,
         qq: '',
         status: ''
@@ -415,8 +423,24 @@
   const addBudgetInlineText = computed(() => {
     const detail = calcAddBudget(addForm.addprice)
     if (!detail) return '请选择等级后查看扣费说明'
-    return `到账：${detail.arrive}，手续费：${detail.fee}，将扣：${detail.deduction} + ${detail.fee} = ${detail.total}`
+    if (detail.isFlatOpen && !flatOpenAllowed.value) {
+      return '当前账号不支持平开，请选择更高级费率'
+    }
+    const formula =
+      detail.flatOpenExtra > 0
+        ? `${detail.deduction} + ${detail.fee} + ${detail.flatOpenExtra}`
+        : `${detail.deduction} + ${detail.fee}`
+    const flatText = detail.flatOpenExtra > 0 ? `，平开附加费：${detail.flatOpenExtra}` : ''
+    return `到账：${detail.arrive}，手续费：${detail.fee}${flatText}，将扣：${formula} = ${detail.total}`
   })
+
+  watch(
+    isMobile,
+    (mobile) => {
+      if (mobile) showSearchBar.value = true
+    },
+    { immediate: true }
+  )
 
   onMounted(async () => {
     await loadLevels()
@@ -428,6 +452,10 @@
     currentAddPrice.value = Number(res?.currentAddPrice || 0)
     userKtmoney.value = Number(res?.userKtmoney || 0)
     defaultPass.value = res?.defaultPass || 'abc123456'
+    userHtkhEnabled.value = res?.userHtkhEnabled !== false
+    flatOpenAllowed.value = res?.flatOpenAllowed === true
+    agentFlatOpenExtraFee.value = round2(Number(res?.agentFlatOpenExtraFee || 0))
+    apiKeyOpenFee.value = round2(Number(res?.apiKeyOpenFee ?? 5))
     crossRechargeEnabled.value =
       typeof res?.crossRechargeEnabled === 'boolean' ? res.crossRechargeEnabled : null
   }
@@ -565,8 +593,20 @@
 
   const openAddDialog = async () => {
     await loadLevels()
+    if (!userHtkhEnabled.value) {
+      ElMessage.warning('当前站点已关闭新增代理')
+      return
+    }
     addForm.pass = defaultPass.value || ''
     addDialogVisible.value = true
+  }
+
+  const isFlatOpenRate = (rate?: number) => {
+    return Number(rate || 0) === Number(currentAddPrice.value || 0)
+  }
+
+  const isAddLevelDisabled = (item: DlglLevelItem) => {
+    return isFlatOpenRate(item.rate) && !flatOpenAllowed.value
   }
 
   const resetAddForm = () => {
@@ -585,12 +625,17 @@
     const arrive = Number(level.money || 0)
     const fee = Number(userKtmoney.value || 0)
     const deduction = round2(arrive * (Number(currentAddPrice.value || 0) / Number(rate)))
+    const isFlatOpen = isFlatOpenRate(rate)
+    const flatOpenExtra =
+      isFlatOpen && flatOpenAllowed.value ? Number(agentFlatOpenExtraFee.value || 0) : 0
 
     return {
       arrive: round2(arrive),
       fee: round2(fee),
       deduction,
-      total: round2(deduction + fee)
+      flatOpenExtra: round2(flatOpenExtra),
+      isFlatOpen,
+      total: round2(deduction + fee + flatOpenExtra)
     }
   }
 
@@ -604,18 +649,44 @@
         ElMessage.warning('请选择等级')
         return
       }
+      if (budget.isFlatOpen && !flatOpenAllowed.value) {
+        ElMessage.warning('当前账号不支持平开，请选择更高级费率')
+        return
+      }
+
+      const confirmLines = [`代理到账：${budget.arrive}`, `手续费：${budget.fee}`]
+      if (budget.flatOpenExtra > 0) {
+        confirmLines.push(`平开附加费：${budget.flatOpenExtra}`)
+      }
+      const totalFormula =
+        budget.flatOpenExtra > 0
+          ? `${budget.deduction} + ${budget.fee} + ${budget.flatOpenExtra}`
+          : `${budget.deduction} + ${budget.fee}`
+      confirmLines.push(`将扣除您：${totalFormula} = ${budget.total}`)
 
       await ElMessageBox.confirm(
-        `代理到账：<b>${budget.arrive}</b><br/>手续费：<b>${budget.fee}</b><br/>将扣除您：<b>${budget.deduction}</b> + <b>${budget.fee}</b> = <b>${budget.total}</b>`,
+        confirmLines.join('\n'),
         '扣费预算',
-        { type: 'warning', dangerouslyUseHTMLString: true }
+        { type: 'warning' }
       )
 
+      const rateValue = Number(addForm.addprice)
       await createDlglAgent({
         name: addForm.name.trim(),
         user: addForm.user.trim(),
         pass: addForm.pass.trim(),
-        addprice: Number(addForm.addprice)
+        addprice: rateValue,
+        qq: addForm.user.trim(),
+        wx: '',
+        active: 1,
+        yqprice: rateValue,
+        money: 0,
+        zcz: 0,
+        dd: 0,
+        wxpush: '',
+        kuahu: '0',
+        key: '0',
+        czAuth: '0'
       })
       ElMessage.success('新增代理成功')
       addDialogVisible.value = false
@@ -741,19 +812,9 @@
       ['最后在线', detail.endtime || '-']
     ]
 
-    const html = `
-      <div style="line-height:1.9;max-height:460px;overflow:auto;">
-        ${lines
-          .map(
-            ([label, value]) =>
-              `<div><span style="display:inline-block;width:86px;color:#909399;">${escapeHtml(String(label))}</span><b>${escapeHtml(String(value ?? '-'))}</b></div>`
-          )
-          .join('')}
-      </div>
-    `
+    const detailText = lines.map(([label, value]) => `${label}：${String(value ?? '-')}`).join('\n')
 
-    await ElMessageBox.alert(html, '代理详情', {
-      dangerouslyUseHTMLString: true,
+    await ElMessageBox.alert(detailText, '代理详情', {
       confirmButtonText: '关闭'
     })
   }
@@ -783,7 +844,7 @@
         await closeDlglAgentKey({ uid: row.uid })
         ElMessage.success('关闭 Key 成功')
       } else {
-        await ElMessageBox.confirm('开通 API Key 将扣除 5 元，确定继续？', '开通确认', {
+        await ElMessageBox.confirm(`开通 API Key 将扣除 ${apiKeyOpenFee.value} 元，确定继续？`, '开通确认', {
           type: 'warning'
         })
         await openDlglAgentKey({ uid: row.uid })

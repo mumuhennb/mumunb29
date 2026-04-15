@@ -1,22 +1,16 @@
 import { AppRouteRecordRaw } from '@/utils/router'
 
 /**
- * 静态路由配置（不需要权限就能访问的路由）
- *
- * 属性说明：
- * isHideTab: true 表示不在标签页中显示
- *
- * 注意事项：
- * 1、path、name 不要和动态路由冲突，否则会导致路由冲突无法访问
- * 2、静态路由不管是否登录都可以访问
+ * Static routes that are accessible without menu permissions.
+ * `isHideTab: true` means the route is hidden from worktabs.
  */
 export const staticRoutes: AppRouteRecordRaw[] = [
-  // 不需要登录就能访问的路由示例
+  // Example route accessible without login:
   // {
   //   path: '/welcome',
   //   name: 'WelcomeStatic',
-  //   component: () => import('@views/dashboard/console/index.vue'),
-  //   meta: { title: 'menus.dashboard.title' }
+  //   component: () => import('@views/auth/login/index.vue'),
+  //   meta: { title: 'menus.login.title' }
   // },
   {
     path: '/auth/login',
@@ -37,21 +31,33 @@ export const staticRoutes: AppRouteRecordRaw[] = [
     meta: { title: 'menus.forgetPassword.title', isHideTab: true }
   },
   {
+    path: '/privacy-policy',
+    name: 'PrivacyPolicy',
+    component: () => import('@views/auth/privacy-policy/index.vue'),
+    meta: { title: '\u9690\u79c1\u653f\u7b56', isHideTab: true }
+  },
+  {
+    path: '/install',
+    name: 'Install',
+    component: () => import('@views/install/index.vue'),
+    meta: { title: '\u5b89\u88c5\u5411\u5bfc', isHideTab: true }
+  },
+  {
     path: '/403',
     name: 'Exception403',
-    component: () => import('@views/exception/403/index.vue'),
+    component: () => import('@views/system/error/403.vue'),
     meta: { title: '403', isHideTab: true }
   },
   {
     path: '/:pathMatch(.*)*',
     name: 'Exception404',
-    component: () => import('@views/exception/404/index.vue'),
+    component: () => import('@views/system/error/404.vue'),
     meta: { title: '404', isHideTab: true }
   },
   {
     path: '/500',
     name: 'Exception500',
-    component: () => import('@views/exception/500/index.vue'),
+    component: () => import('@views/system/error/500.vue'),
     meta: { title: '500', isHideTab: true }
   },
   {
@@ -60,11 +66,11 @@ export const staticRoutes: AppRouteRecordRaw[] = [
     name: 'Outside',
     meta: { title: 'menus.outside.title' },
     children: [
-      // iframe 内嵌页面
+      // iframe embedded page
       {
         path: '/outside/iframe/:path',
         name: 'Iframe',
-        component: () => import('@/views/outside/Iframe.vue'),
+        component: () => import('@/views/system/iframe/index.vue'),
         meta: { title: 'iframe' }
       }
     ]

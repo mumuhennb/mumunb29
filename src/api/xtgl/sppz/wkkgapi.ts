@@ -25,6 +25,10 @@ export interface WkkgItem {
   shoudongjiaojuankg: 0 | 1
   anquanmoshikg: 0 | 1
   zhsrzkg: 0 | 1
+  kechengzhuanhuankg: 0 | 1
+  shichangxiugaikg: 0 | 1
+  zhouqixiugaikg: 0 | 1
+  yjyxuexijilukg: 0 | 1
 }
 
 export interface WkkgListParams {

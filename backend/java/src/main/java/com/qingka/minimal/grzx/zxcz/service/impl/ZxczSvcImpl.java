@@ -43,6 +43,7 @@ public class ZxczSvcImpl implements ZxczSvc {
   private static final String BIZ_TYPE_SHOP = "shop";
   private static final String BIZ_TYPE_ZXCZ = "zxcz";
   private static final String TYPE_KAMI = "\u5361\u5bc6";
+  private static final int EXPORT_MAX_ROWS = 5000;
   private static final Duration HTTP_CONNECT_TIMEOUT = Duration.ofSeconds(8);
   private static final Duration HTTP_READ_TIMEOUT = Duration.ofSeconds(10);
   private static final Pattern PAY_PATH_PATTERN = Pattern.compile(
@@ -55,6 +56,8 @@ public class ZxczSvcImpl implements ZxczSvc {
   private final ObjectMapper om;
   private final WangkeLogSvc wangkeLogSvc;
   private volatile Boolean hasPayBizTypeColumn;
+  private volatile Boolean hasPayActivityHitColumn;
+  private volatile Boolean hasPayRepairAuditColumns;
 
   public ZxczSvcImpl(ZxczMap zxczMap, ObjectMapper om, WangkeLogSvc wangkeLogSvc) {
     this.zxczMap = zxczMap;
@@ -66,7 +69,7 @@ public class ZxczSvcImpl implements ZxczSvc {
   public Map<String, Object> overview(Integer uid) {
     Map<String, Object> user = requireUser(uid);
     Map<String, Object> act = activity(uid);
-    boolean admin = toI(user.get("uid"), 0) == 1;
+    boolean admin = hasSuperRole(uid);
     boolean onlineAllowed = hasOnlineRechargePermission(user);
 
     Map<String, Object> u = new LinkedHashMap<>();
@@ -100,59 +103,36 @@ public class ZxczSvcImpl implements ZxczSvc {
   }
 
   @Override
-  public Map<String, Object> listOrders(Integer uid, Integer page, Integer size, Integer status, String keyword, String uidKeyword) {
-    Map<String, Object> user = requireUser(uid);
-    boolean admin = toI(user.get("uid"), 0) == 1;
+  public Map<String, Object> listOrders(
+    Integer uid,
+    Integer page,
+    Integer size,
+    Integer status,
+    String keyword,
+    String uidKeyword,
+    String startAt,
+    String endAt
+  ) {
+    requireUser(uid);
+    boolean admin = hasSuperRole(uid);
     int safePage = Math.max(page == null ? 1 : page, 1);
     int safeSize = Math.min(Math.max(size == null ? 20 : size, 1), 100);
     int offset = (safePage - 1) * safeSize;
-    String kw = trim(keyword);
-    String uidKw = admin ? trim(uidKeyword) : null;
+    OrderQueryContext query = buildOrderQueryContext(uid, admin, status, keyword, uidKeyword, startAt, endAt);
 
-    StringBuilder from = new StringBuilder(
-      " FROM qingka_wangke_pay p LEFT JOIN qingka_wangke_user u ON u.uid=p.uid WHERE 1=1"
-    );
-    from.append(nonShopPayClause("p."));
-    List<Object> args = new ArrayList<>();
-
-    if (admin) {
-      if (uidKw != null) {
-        from.append(" AND CAST(p.uid AS CHAR) LIKE ?");
-        args.add("%" + uidKw + "%");
-      }
-    } else {
-      from.append(" AND p.uid=?");
-      args.add(uid);
-    }
-
-    if (status != null && status >= 0) {
-      from.append(" AND p.status=?");
-      args.add(status);
-    }
-
-    if (kw != null) {
-      from.append(" AND (p.out_trade_no LIKE ? OR p.name LIKE ? OR COALESCE(u.user,'') LIKE ?");
-      args.add("%" + kw + "%");
-      args.add("%" + kw + "%");
-      args.add("%" + kw + "%");
-      if (admin) {
-        from.append(" OR CAST(p.uid AS CHAR) LIKE ?");
-        args.add("%" + kw + "%");
-      }
-      from.append(")");
-    }
-
-    Long totalRaw = zxczMap.queryForObject("SELECT COUNT(*)" + from, Long.class, args.toArray());
+    Long totalRaw = zxczMap.queryForObject("SELECT COUNT(*)" + query.fromSql, Long.class, query.args.toArray());
     long total = totalRaw == null ? 0L : totalRaw;
     List<Map<String, Object>> rows = new ArrayList<>();
     if (total > 0) {
-      List<Object> pageArgs = new ArrayList<>(args);
+      List<Object> pageArgs = new ArrayList<>(query.args);
       pageArgs.add(offset);
       pageArgs.add(safeSize);
       rows =
         zxczMap.queryForList(
           "SELECT p.oid,p.out_trade_no,p.type,p.uid,COALESCE(u.user,'') AS user_name,p.name,p.money,p.money2,p.addtime,p.endtime,p.status"
-            + from
+            + activityHitSelectExpr("p.")
+            + repairAuditSelectExpr("p.")
+            + query.fromSql
             + " ORDER BY p.oid DESC LIMIT ?, ?",
           pageArgs.toArray()
         );
@@ -163,6 +143,38 @@ public class ZxczSvcImpl implements ZxczSvc {
     out.put("total", total);
     out.put("page", safePage);
     out.put("size", safeSize);
+    return out;
+  }
+
+  @Override
+  public Map<String, Object> exportOrders(
+    Integer uid,
+    Integer status,
+    String keyword,
+    String uidKeyword,
+    String startAt,
+    String endAt
+  ) {
+    requireUser(uid);
+    boolean admin = hasSuperRole(uid);
+    OrderQueryContext query = buildOrderQueryContext(uid, admin, status, keyword, uidKeyword, startAt, endAt);
+    List<Object> args = new ArrayList<>(query.args);
+    args.add(EXPORT_MAX_ROWS);
+    List<Map<String, Object>> rows =
+      zxczMap.queryForList(
+        "SELECT p.oid,p.out_trade_no,p.type,p.uid,COALESCE(u.user,'') AS user_name,p.name,p.money,p.money2,p.addtime,p.endtime,p.status"
+          + activityHitSelectExpr("p.")
+          + repairAuditSelectExpr("p.")
+          + query.fromSql
+          + " ORDER BY p.oid DESC LIMIT ?",
+        args.toArray()
+      );
+
+    String csv = buildOrderCsv(buildOrderList(rows, admin), admin);
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("fileName", "zxcz-orders-" + LocalDate.now(ZONE) + ".csv");
+    out.put("csv", csv);
+    out.put("count", rows.size());
     return out;
   }
 
@@ -313,11 +325,23 @@ public class ZxczSvcImpl implements ZxczSvc {
               uid
             );
             if (u > 0) {
-              CreditResult credit = credit(uid, amount);
+              CreditResult credit = credit(uid, amount, payOid);
               zxczMap.update("UPDATE qingka_wangke_pay SET money2=? WHERE oid=? LIMIT 1", money(credit.creditedAmount), payOid);
             }
             row = loadPayRow(uid, no);
             if (row == null) throw new BizException(404, "Order not found");
+          } else if (gatewayExpired) {
+            int payOid = toI(row.get("oid"), 0);
+            int u = zxczMap.update(
+              "UPDATE qingka_wangke_pay SET status='3',endtime=? WHERE oid=? AND uid=? AND status='0'",
+              now(),
+              payOid,
+              uid
+            );
+            if (u > 0) {
+              row = loadPayRow(uid, no);
+              if (row == null) throw new BizException(404, "Order not found");
+            }
           }
         }
       } catch (Exception ignored) {}
@@ -345,15 +369,25 @@ public class ZxczSvcImpl implements ZxczSvc {
     out.put("gateway_status", gatewayStatus);
     out.put("addtime", txt(row.get("addtime")));
     out.put("endtime", txt(row.get("endtime")));
-    out.put("message", paid ? ("\u5145\u503c\u6210\u529f\uff0c\u5230\u8d26 " + money(credited)) : (gatewayExpired ? "\u8ba2\u5355\u5df2\u8fc7\u671f\uff0c\u8bf7\u91cd\u65b0\u4e0b\u5355" : "\u7b49\u5f85\u652f\u4ed8"));
+    String statusMessage;
+    if (paid) {
+      statusMessage = "\u5145\u503c\u6210\u529f\uff0c\u5230\u8d26 " + money(credited);
+    } else if (orderStatus == 3 || gatewayExpired) {
+      statusMessage = "\u8ba2\u5355\u5df2\u8fc7\u671f\uff0c\u8bf7\u91cd\u65b0\u4e0b\u5355";
+    } else if (orderStatus == 2) {
+      statusMessage = "\u8ba2\u5355\u5df2\u53d6\u6d88";
+    } else {
+      statusMessage = "\u7b49\u5f85\u652f\u4ed8";
+    }
+    out.put("message", statusMessage);
     return out;
   }
 
   @Override
   @Transactional
-  public Map<String, Object> repairOrder(Integer uid, String outTradeNo) {
+  public Map<String, Object> repairOrder(Integer uid, String outTradeNo, String reason) {
     requireUser(uid);
-    if (uid == null || uid != 1) {
+    if (!hasSuperRole(uid)) {
       throw new BizException(403, "Admin only");
     }
     String no = trim(outTradeNo);
@@ -372,6 +406,12 @@ public class ZxczSvcImpl implements ZxczSvc {
     if (targetUid <= 0) {
       throw new BizException(400, "Invalid order user");
     }
+    String repairReason = trim(reason);
+    if (repairReason == null) {
+      repairReason = "\u7ba1\u7406\u5458\u624b\u52a8\u8865\u5355";
+    } else if (repairReason.length() > 200) {
+      repairReason = repairReason.substring(0, 200);
+    }
 
     if (status != 1) {
       String markTradeNo = trim(txt(row.get("trade_no")));
@@ -379,17 +419,36 @@ public class ZxczSvcImpl implements ZxczSvc {
         markTradeNo = "MANUAL:" + outNo();
       }
       int payOid = toI(row.get("oid"), 0);
-      int changed = zxczMap.update(
-        "UPDATE qingka_wangke_pay SET status='1',endtime=?,trade_no=? WHERE oid=? AND status='0'",
-        now(),
-        markTradeNo,
-        payOid
-      );
+      int changed;
+      String now = now();
+      if (hasPayRepairAuditColumns()) {
+        changed = zxczMap.update(
+          "UPDATE qingka_wangke_pay SET status='1',endtime=?,trade_no=?,repair_uid=?,repair_reason=?,repair_time=? WHERE oid=? AND status<>'1'",
+          now,
+          markTradeNo,
+          uid,
+          repairReason,
+          now,
+          payOid
+        );
+      } else {
+        changed = zxczMap.update(
+          "UPDATE qingka_wangke_pay SET status='1',endtime=?,trade_no=? WHERE oid=? AND status<>'1'",
+          now,
+          markTradeNo,
+          payOid
+        );
+      }
       if (changed > 0) {
-        CreditResult credit = credit(targetUid, amount);
+        CreditResult credit = credit(targetUid, amount, payOid);
         credited = credit.creditedAmount;
         zxczMap.update("UPDATE qingka_wangke_pay SET money2=? WHERE oid=? LIMIT 1", money(credited), payOid);
-        writeLog(targetUid, "\u624b\u52a8\u8865\u5355", "\u7ba1\u7406\u5458\u624b\u52a8\u8865\u5355\u5230\u8d26 " + money(credited), credited);
+        writeLog(
+          targetUid,
+          "\u624b\u52a8\u8865\u5355",
+          "\u7ba1\u7406\u5458\u624b\u52a8\u8865\u5355\u5230\u8d26 " + money(credited) + "\uff0c\u539f\u56e0\uff1a" + repairReason,
+          credited
+        );
       }
     }
 
@@ -567,7 +626,7 @@ public class ZxczSvcImpl implements ZxczSvc {
       payOid
     );
     if (u > 0) {
-      CreditResult credit = credit(toI(o.get("uid"), 0), om);
+      CreditResult credit = credit(toI(o.get("uid"), 0), om, payOid);
       zxczMap.update("UPDATE qingka_wangke_pay SET money2=? WHERE oid=? LIMIT 1", money(credit.creditedAmount), payOid);
       return Result.yes(credit.message);
     }
@@ -581,7 +640,7 @@ public class ZxczSvcImpl implements ZxczSvc {
     return Result.yes("\u652f\u4ed8\u6210\u529f\uff08\u8ba2\u5355\u5df2\u5904\u7406\uff09");
   }
 
-  private CreditResult credit(Integer uid, BigDecimal m) {
+  private CreditResult credit(Integer uid, BigDecimal m, Integer payOid) {
     if (uid == null || uid <= 0 || zxczMap.selectUserByUid(uid) == null) throw new BizException(400, "\u7528\u6237\u4e0d\u5b58\u5728");
     Map<String, Object> act = activity(uid);
     boolean on = confB("epay_zs_kg", false);
@@ -594,18 +653,40 @@ public class ZxczSvcImpl implements ZxczSvc {
 
     BigDecimal bonus = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
     boolean actHit = false;
-    if (allow && bool(act.get("enabled")) && bool(act.get("isToday")) && m.compareTo(amt(toD(act.get("maxAmount")))) <= 0 && count("SELECT COUNT(*) FROM qingka_wangke_log WHERE uid=? AND type=? AND DATE(addtime)=CURDATE()", uid, LOG_ACTIVITY_GIFT) <= 0) {
+    if (
+      allow &&
+      bool(act.get("enabled")) &&
+      bool(act.get("isToday")) &&
+      m.compareTo(amt(toD(act.get("maxAmount")))) <= 0 &&
+      countTodayActivityGiftOrders(uid) <= 0
+    ) {
       actHit = true;
+      String giftMode = trim(txt(act.get("giftMode")));
       int min = toI(act.get("minPercent"), 20);
       int max = toI(act.get("maxPercent"), 40);
-      int p = ThreadLocalRandom.current().nextInt(Math.max(0, min), Math.max(0, max) + 1);
-      bonus = m.multiply(BigDecimal.valueOf(p)).divide(new BigDecimal("100"), 2, RoundingMode.DOWN);
+      int fixed = toI(act.get("fixedPercent"), min);
+      int percent;
+      if ("fixed".equalsIgnoreCase(giftMode)) {
+        percent = Math.max(0, fixed);
+      } else {
+        int minPercent = Math.max(0, min);
+        int maxPercent = Math.max(minPercent, max);
+        percent = ThreadLocalRandom.current().nextInt(minPercent, maxPercent + 1);
+      }
+      bonus = m.multiply(BigDecimal.valueOf(percent)).divide(new BigDecimal("100"), 2, RoundingMode.DOWN);
+      BigDecimal bonusCap = amt(toD(act.get("bonusCap")));
+      if (bonusCap.compareTo(BigDecimal.ZERO) > 0 && bonus.compareTo(bonusCap) > 0) {
+        bonus = bonusCap;
+      }
     } else if (allow && on) {
       bonus = normalBonus(m, conf("epay_zs", "[]"));
     }
 
     BigDecimal c = m.add(bonus).setScale(2, RoundingMode.HALF_UP);
     zxczMap.update("UPDATE qingka_wangke_user SET money=CAST(IFNULL(money,0) AS DECIMAL(16,3)) + ?, zcz=CAST(IFNULL(zcz,0) AS DECIMAL(16,3)) + ? WHERE uid=? LIMIT 1", c, m, uid);
+    if (hasPayActivityHitColumn() && payOid != null && payOid > 0) {
+      zxczMap.update("UPDATE qingka_wangke_pay SET activity_hit=? WHERE oid=? LIMIT 1", actHit ? 1 : 0, payOid);
+    }
     String noGiftReason = resolveNoGiftReason(m, bonus, allow, blockedReasons, on, act, actHit);
     String msg = "\u5728\u7ebf\u5145\u503c " + money(m) + "\uff0c\u8d60\u9001 " + money(bonus) + "\uff0c\u5171\u5230\u8d26 " + money(c) + (noGiftReason.isEmpty() ? "" : "\uff0c\u672a\u8d60\u9001\u539f\u56e0\uff1a" + noGiftReason);
     writeLog(uid, LOG_ONLINE, msg, c);
@@ -639,8 +720,11 @@ public class ZxczSvcImpl implements ZxczSvc {
     int nowD = LocalDate.now(ZONE).getDayOfWeek().getValue();
     BigDecimal maxM = amt(toD(conf("epay_zs_hdmoney", "50")));
     int[] rg = rg(conf("epay_zs_hdzs", "20%-40%"));
+    String giftMode = normalizeGiftMode(conf("epay_zs_hd_mode", "random"));
+    int fixedPercent = Math.max(0, toI(conf("epay_zs_hd_fixed_percent", String.valueOf(rg[0])), rg[0]));
+    BigDecimal bonusCap = amt(toD(conf("epay_zs_hd_bonus_cap", "0")));
     String name = "\u75af\u72c2\u661f\u671f" + cn(d);
-    int c = count("SELECT COUNT(*) FROM qingka_wangke_log WHERE uid=? AND type=? AND DATE(addtime)=CURDATE()", uid, LOG_ACTIVITY_GIFT);
+    int c = countTodayActivityGiftOrders(uid);
     boolean normalGiftEnabled = confB("epay_zs_kg", false);
     boolean mijiaJoin = confB("epay_zs_mijia", false);
     boolean zhiyaJoin = confB("epay_zs_zhiya", false);
@@ -662,6 +746,9 @@ public class ZxczSvcImpl implements ZxczSvc {
     a.put("giftRange", rg[0] + "%-" + rg[1] + "%");
     a.put("minPercent", rg[0]);
     a.put("maxPercent", rg[1]);
+    a.put("giftMode", giftMode);
+    a.put("fixedPercent", fixedPercent);
+    a.put("bonusCap", bonusCap.doubleValue());
     a.put("normalGiftEnabled", normalGiftEnabled);
     a.put("mijiaJoin", mijiaJoin);
     a.put("zhiyaJoin", zhiyaJoin);
@@ -673,7 +760,14 @@ public class ZxczSvcImpl implements ZxczSvc {
     a.put("normalRules", normalRules);
 
     List<String> rules = new ArrayList<>();
-    rules.add("\u6d3b\u52a8\u8d60\u9001\uff1a" + week(d) + "\u9996\u5355\u4e0d\u8d85\u8fc7 " + money(maxM) + "\uff0c\u8d60\u9001 " + rg[0] + "%-" + rg[1] + "%");
+    if ("fixed".equals(giftMode)) {
+      rules.add("\u6d3b\u52a8\u8d60\u9001\uff1a" + week(d) + "\u9996\u5355\u4e0d\u8d85\u8fc7 " + money(maxM) + "\uff0c\u56fa\u5b9a\u8d60\u9001 " + fixedPercent + "%");
+    } else {
+      rules.add("\u6d3b\u52a8\u8d60\u9001\uff1a" + week(d) + "\u9996\u5355\u4e0d\u8d85\u8fc7 " + money(maxM) + "\uff0c\u533a\u95f4\u968f\u673a\u8d60\u9001 " + rg[0] + "%-" + rg[1] + "%");
+    }
+    if (bonusCap.compareTo(BigDecimal.ZERO) > 0) {
+      rules.add("\u6d3b\u52a8\u8d60\u9001\u5c01\u9876\uff1a\u5355\u7b14\u6700\u9ad8\u8d60\u9001 " + money(bonusCap));
+    }
     rules.add("\u6d3b\u52a8\u9650\u5236\uff1a\u6bcf\u4eba\u6bcf\u4e2a\u6d3b\u52a8\u65e5\u4ec5\u4e00\u6b21");
     rules.add("\u666e\u901a\u8d60\u9001\uff1a" + (normalGiftEnabled ? "\u5df2\u5f00\u542f" : "\u672a\u5f00\u542f"));
     rules.add("\u5bc6\u4ef7\u7528\u6237\u53c2\u4e0e\uff1a" + (mijiaJoin ? "\u652f\u6301" : "\u4e0d\u652f\u6301"));
@@ -935,9 +1029,154 @@ public class ZxczSvcImpl implements ZxczSvc {
     return origin + "/" + raw;
   }
 
+  private OrderQueryContext buildOrderQueryContext(
+    Integer uid,
+    boolean admin,
+    Integer status,
+    String keyword,
+    String uidKeyword,
+    String startAt,
+    String endAt
+  ) {
+    String kw = trim(keyword);
+    String uidKw = admin ? trim(uidKeyword) : null;
+    String start = normalizeDateTime(startAt, false);
+    String end = normalizeDateTime(endAt, true);
+
+    StringBuilder from = new StringBuilder(
+      " FROM qingka_wangke_pay p LEFT JOIN qingka_wangke_user u ON u.uid=p.uid WHERE 1=1"
+    );
+    from.append(nonShopPayClause("p."));
+    List<Object> args = new ArrayList<>();
+
+    if (admin) {
+      if (uidKw != null) {
+        from.append(" AND CAST(p.uid AS CHAR) LIKE ?");
+        args.add("%" + uidKw + "%");
+      }
+    } else {
+      from.append(" AND p.uid=?");
+      args.add(uid);
+    }
+
+    if (status != null && status >= 0) {
+      from.append(" AND p.status=?");
+      args.add(status);
+    }
+
+    if (start != null) {
+      from.append(" AND p.addtime>=?");
+      args.add(start);
+    }
+    if (end != null) {
+      from.append(" AND p.addtime<=?");
+      args.add(end);
+    }
+
+    if (kw != null) {
+      from.append(" AND (p.out_trade_no LIKE ? OR p.name LIKE ? OR COALESCE(u.user,'') LIKE ?");
+      args.add("%" + kw + "%");
+      args.add("%" + kw + "%");
+      args.add("%" + kw + "%");
+      if (admin) {
+        from.append(" OR CAST(p.uid AS CHAR) LIKE ?");
+        args.add("%" + kw + "%");
+      }
+      from.append(")");
+    }
+    return new OrderQueryContext(from.toString(), args);
+  }
+
+  private String normalizeDateTime(String raw, boolean endOfDay) {
+    String text = trim(raw);
+    if (text == null) {
+      return null;
+    }
+    try {
+      if (text.length() == 10) {
+        LocalDate date = LocalDate.parse(text);
+        LocalDateTime dt = endOfDay ? date.atTime(23, 59, 59) : date.atStartOfDay();
+        return dt.format(TS);
+      }
+      LocalDateTime dt = LocalDateTime.parse(text, TS);
+      return dt.format(TS);
+    } catch (Exception ignore) {
+      return null;
+    }
+  }
+
+  private String activityHitSelectExpr(String aliasPrefix) {
+    String prefix = aliasPrefix == null ? "" : aliasPrefix.trim();
+    if (!hasPayActivityHitColumn()) {
+      return ",0 AS activity_hit";
+    }
+    return ",COALESCE(" + prefix + "activity_hit,0) AS activity_hit";
+  }
+
+  private String repairAuditSelectExpr(String aliasPrefix) {
+    String prefix = aliasPrefix == null ? "" : aliasPrefix.trim();
+    if (!hasPayRepairAuditColumns()) {
+      return ",0 AS repair_uid,'' AS repair_reason,'' AS repair_time";
+    }
+    return ",COALESCE(" + prefix + "repair_uid,0) AS repair_uid,COALESCE(" + prefix + "repair_reason,'') AS repair_reason,COALESCE(" + prefix + "repair_time,'') AS repair_time";
+  }
+
+  private String buildOrderCsv(List<Map<String, Object>> rows, boolean admin) {
+    StringBuilder sb = new StringBuilder();
+    sb.append('\uFEFF');
+    if (admin) {
+      sb.append("UID,账号,订单号,支付方式,充值积分,到账积分,状态,活动赠送命中,补单操作人UID,补单原因,补单时间,创建时间,完成时间\n");
+    } else {
+      sb.append("订单号,支付方式,充值积分,到账积分,状态,活动赠送命中,创建时间,完成时间\n");
+    }
+
+    for (Map<String, Object> row : rows) {
+      if (admin) {
+        sb
+          .append(csv(txt(row.get("uid")))).append(',')
+          .append(csv(txt(row.get("user_name")))).append(',')
+          .append(csv(txt(row.get("out_trade_no")))).append(',')
+          .append(csv(txt(row.get("type")))).append(',')
+          .append(csv(txt(row.get("money")))).append(',')
+          .append(csv(txt(row.get("money2")))).append(',')
+          .append(csv(txt(row.get("status_text")))).append(',')
+          .append(csv(toI(row.get("activity_hit"), 0) == 1 ? "\u662f" : "\u5426")).append(',')
+          .append(csv(txt(row.get("repair_uid")))).append(',')
+          .append(csv(txt(row.get("repair_reason")))).append(',')
+          .append(csv(txt(row.get("repair_time")))).append(',')
+          .append(csv(txt(row.get("addtime")))).append(',')
+          .append(csv(txt(row.get("endtime"))))
+          .append('\n');
+      } else {
+        sb
+          .append(csv(txt(row.get("out_trade_no")))).append(',')
+          .append(csv(txt(row.get("type")))).append(',')
+          .append(csv(txt(row.get("money")))).append(',')
+          .append(csv(txt(row.get("money2")))).append(',')
+          .append(csv(txt(row.get("status_text")))).append(',')
+          .append(csv(toI(row.get("activity_hit"), 0) == 1 ? "\u662f" : "\u5426")).append(',')
+          .append(csv(txt(row.get("addtime")))).append(',')
+          .append(csv(txt(row.get("endtime"))))
+          .append('\n');
+      }
+    }
+    return sb.toString();
+  }
+
+  private String csv(String value) {
+    String text = value == null ? "" : value;
+    return "\"" + text.replace("\"", "\"\"") + "\"";
+  }
+
   private Map<String, Object> loadPayRow(Integer uid, String outTradeNo) {
     List<Map<String, Object>> rows = zxczMap.queryForList(
-      "SELECT oid,out_trade_no,uid,status,money,money2,type,trade_no,addtime,endtime" + bizTypeSelectExpr("") + " FROM qingka_wangke_pay WHERE out_trade_no=? AND uid=?" + nonShopPayClause("") + " ORDER BY oid DESC LIMIT 1",
+      "SELECT oid,out_trade_no,uid,status,money,money2,type,trade_no,addtime,endtime"
+        + bizTypeSelectExpr("")
+        + activityHitSelectExpr("")
+        + repairAuditSelectExpr("")
+        + " FROM qingka_wangke_pay WHERE out_trade_no=? AND uid=?"
+        + nonShopPayClause("")
+        + " ORDER BY oid DESC LIMIT 1",
       outTradeNo,
       uid
     );
@@ -946,7 +1185,13 @@ public class ZxczSvcImpl implements ZxczSvc {
 
   private Map<String, Object> loadPayRowAny(String outTradeNo) {
     List<Map<String, Object>> rows = zxczMap.queryForList(
-      "SELECT oid,out_trade_no,uid,status,money,money2,type,trade_no,addtime,endtime" + bizTypeSelectExpr("") + " FROM qingka_wangke_pay WHERE out_trade_no=?" + nonShopPayClause("") + " ORDER BY oid DESC LIMIT 1",
+      "SELECT oid,out_trade_no,uid,status,money,money2,type,trade_no,addtime,endtime"
+        + bizTypeSelectExpr("")
+        + activityHitSelectExpr("")
+        + repairAuditSelectExpr("")
+        + " FROM qingka_wangke_pay WHERE out_trade_no=?"
+        + nonShopPayClause("")
+        + " ORDER BY oid DESC LIMIT 1",
       outTradeNo
     );
     return rows.isEmpty() ? null : rows.get(0);
@@ -980,6 +1225,10 @@ public class ZxczSvcImpl implements ZxczSvc {
     out.put("endtime", txt(row.get("endtime")));
     out.put("status", status);
     out.put("status_text", statusLabel(status));
+    out.put("activity_hit", toI(row.get("activity_hit"), 0));
+    out.put("repair_uid", toI(row.get("repair_uid"), 0));
+    out.put("repair_reason", txt(row.get("repair_reason")));
+    out.put("repair_time", txt(row.get("repair_time")));
     out.put("can_repair", admin && status != 1);
     return out;
   }
@@ -1064,10 +1313,35 @@ public class ZxczSvcImpl implements ZxczSvc {
     return user;
   }
 
+  private boolean hasSuperRole(Integer uid) {
+    if (uid == null || uid <= 0) {
+      return false;
+    }
+    try {
+      Long count =
+        zxczMap.queryForObject(
+          """
+          SELECT COUNT(*)
+          FROM qingka_wangke_user_role ur
+          INNER JOIN qingka_wangke_role r ON r.id = ur.role_id
+          WHERE ur.uid = ?
+            AND r.status = 1
+            AND r.enabled = 1
+            AND UPPER(TRIM(IFNULL(r.role_key, ''))) IN ('R_SUPER', 'R_ADMIN', 'SUPER', 'ADMIN')
+          """,
+          Long.class,
+          uid
+        );
+      return count != null && count > 0L;
+    } catch (Exception ignore) {
+      return false;
+    }
+  }
+
   private boolean hasOnlineRechargePermission(Map<String, Object> user) {
     int czAuth = toI(user.get("cz_auth"), 0);
     int parentUid = toI(user.get("uuid"), 0);
-    return czAuth == 1 || parentUid == 1;
+    return czAuth == 1 || hasSuperRole(parentUid);
   }
 
   private void assertOnlineRechargeAllowed(Map<String, Object> user) {
@@ -1082,7 +1356,7 @@ public class ZxczSvcImpl implements ZxczSvc {
     if (czAuth == 1) {
       return "";
     }
-    if (parentUid != 1) {
+    if (!hasSuperRole(parentUid)) {
       return "\u5f53\u524d\u8d26\u53f7\u4e0d\u652f\u6301\u5728\u7ebf\u5145\u503c\uff0c\u8bf7\u8054\u7cfb\u4e0a\u7ea7\u5904\u7406\u3002";
     }
     return "\u5f53\u524d\u8d26\u53f7\u4e0d\u652f\u6301\u5728\u7ebf\u5145\u503c\uff0c\u8bf7\u8054\u7cfb\u4e0a\u7ea7\u5904\u7406\u3002";
@@ -1161,6 +1435,68 @@ public class ZxczSvcImpl implements ZxczSvc {
     }
   }
 
+  private boolean hasPayActivityHitColumn() {
+    if (hasPayActivityHitColumn != null) {
+      return hasPayActivityHitColumn;
+    }
+    synchronized (this) {
+      if (hasPayActivityHitColumn != null) {
+        return hasPayActivityHitColumn;
+      }
+      hasPayActivityHitColumn = hasPayColumn("activity_hit");
+      return hasPayActivityHitColumn;
+    }
+  }
+
+  private boolean hasPayRepairAuditColumns() {
+    if (hasPayRepairAuditColumns != null) {
+      return hasPayRepairAuditColumns;
+    }
+    synchronized (this) {
+      if (hasPayRepairAuditColumns != null) {
+        return hasPayRepairAuditColumns;
+      }
+      hasPayRepairAuditColumns = hasPayColumn("repair_uid") && hasPayColumn("repair_reason") && hasPayColumn("repair_time");
+      return hasPayRepairAuditColumns;
+    }
+  }
+
+  private boolean hasPayColumn(String columnName) {
+    try {
+      Integer count = zxczMap.queryForObject(
+        "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'qingka_wangke_pay' AND COLUMN_NAME = ?",
+        Integer.class,
+        columnName
+      );
+      return count != null && count > 0;
+    } catch (Exception ex) {
+      return false;
+    }
+  }
+
+  private int countTodayActivityGiftOrders(Integer uid) {
+    if (hasPayActivityHitColumn()) {
+      return count(
+        "SELECT COUNT(*) FROM qingka_wangke_pay WHERE uid=? AND status='1' AND activity_hit=1 AND DATE(IFNULL(endtime,addtime))=CURDATE()"
+          + nonShopPayClause(""),
+        uid
+      );
+    }
+    return count("SELECT COUNT(*) FROM qingka_wangke_log WHERE uid=? AND type=? AND DATE(addtime)=CURDATE()", uid, LOG_ACTIVITY_GIFT);
+  }
+
+  private String normalizeGiftMode(String mode) {
+    String text = trim(mode);
+    if (text == null) {
+      return "random";
+    }
+    String normalized = text.toLowerCase();
+    if ("fixed".equals(normalized) || "random".equals(normalized)) {
+      return normalized;
+    }
+    return "random";
+  }
+
   private boolean confB(String k, boolean d) { String v = conf(k, d ? "1" : "0"); return "1".equals(v) || "true".equalsIgnoreCase(v) || "on".equalsIgnoreCase(v); }
   private int count(String sql, Object... args) { Integer v = zxczMap.queryForObject(sql, Integer.class, args); return v == null ? 0 : v; }
 
@@ -1220,6 +1556,16 @@ public class ZxczSvcImpl implements ZxczSvc {
 
   private String h(String s) { String r = s == null ? "" : s; return r.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;"); }
   private String js(String s) { String r = s == null ? "" : s; return r.replace("\\", "\\\\").replace("'", "\\'").replace("\"", "\\\"").replace("\r", "").replace("\n", ""); }
+
+  private static final class OrderQueryContext {
+    private final String fromSql;
+    private final List<Object> args;
+
+    private OrderQueryContext(String fromSql, List<Object> args) {
+      this.fromSql = fromSql;
+      this.args = args;
+    }
+  }
 
   private static final class ZxczSubmitContext {
     private final int payOid;

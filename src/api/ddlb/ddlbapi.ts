@@ -11,6 +11,7 @@ export interface DdlbOrderRow {
   cid: number
   fenlei: number | string
   hid: number | string
+  pt?: string
   yid: string
   ptname: string
   school: string
@@ -37,6 +38,10 @@ export interface DdlbOrderRow {
   shoudongjiaojuankg?: number
   anquanmoshikg?: number
   zhsrzkg?: number
+  kechengzhuanhuankg?: number
+  shichangxiugaikg?: number
+  zhouqixiugaikg?: number
+  yjyxuexijilukg?: number
 }
 
 export interface DdlbOrderListResponse {
@@ -331,6 +336,16 @@ export function fetchDdlbZhsLog(oid: number) {
     'post',
     { oid },
     `${API.legacy}/cha-zhs-log`
+  )
+}
+
+export function fetchDdlbYjyStudyLog(oid: number) {
+  return requestWithFallback<Record<string, unknown>>(
+    `${API.primary}/yjy-study-log`,
+    `${API.fallback}/yjy-study-log`,
+    'post',
+    { oid },
+    `${API.legacy}/yjy-study-log`
   )
 }
 

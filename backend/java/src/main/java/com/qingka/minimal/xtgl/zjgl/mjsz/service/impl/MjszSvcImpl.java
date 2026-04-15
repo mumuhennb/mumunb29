@@ -1,6 +1,7 @@
 package com.qingka.minimal.xtgl.zjgl.mjsz.service.impl;
 
 import com.qingka.minimal.common.PageData;
+import com.qingka.minimal.security.AdminRoleSupport;
 import com.qingka.minimal.xtgl.zjgl.mjsz.dto.MjszCreateReq;
 import com.qingka.minimal.xtgl.zjgl.mjsz.dto.MjszUpdateReq;
 import com.qingka.minimal.xtgl.zjgl.mjsz.exception.MjszBizEx;
@@ -24,9 +25,11 @@ public class MjszSvcImpl implements MjszSvc {
   private static final DateTimeFormatter DATETIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
   private final MjszMap mjszMap;
+  private final AdminRoleSupport adminRoleSupport;
 
-  public MjszSvcImpl(MjszMap mjszMap) {
+  public MjszSvcImpl(MjszMap mjszMap, AdminRoleSupport adminRoleSupport) {
     this.mjszMap = mjszMap;
+    this.adminRoleSupport = adminRoleSupport;
   }
 
   @Override
@@ -99,7 +102,12 @@ public class MjszSvcImpl implements MjszSvc {
       "SELECT id,name FROM qingka_wangke_fenlei WHERE status=1 ORDER BY sort ASC, id ASC"
     );
     List<Map<String, Object>> agents = mjszMap.queryForList(
-      "SELECT uid AS id,name FROM qingka_wangke_user WHERE uid<>1 ORDER BY uid ASC"
+      "SELECT u.uid AS id,u.name FROM qingka_wangke_user u "
+        + "WHERE NOT EXISTS (SELECT 1 FROM qingka_wangke_user_role ur "
+        + "JOIN qingka_wangke_role r ON r.id = ur.role_id "
+        + "WHERE ur.uid = u.uid AND COALESCE(r.status,1)=1 AND COALESCE(r.enabled,1)=1 "
+        + "AND UPPER(TRIM(IFNULL(r.role_key,''))) IN ('R_SUPER','R_ADMIN','SUPER','ADMIN')) "
+        + "ORDER BY u.uid ASC"
     );
 
     Map<String, Object> out = new LinkedHashMap<>();
@@ -119,8 +127,8 @@ public class MjszSvcImpl implements MjszSvc {
 
     int addType = normalizeAddType(request.getType());
     int targetUid = requirePositive(request.getUid(), "uid is required");
-    if (targetUid == 1) {
-      throw new MjszBizEx(400, "uid cannot be 1");
+    if (adminRoleSupport.isAdminOrSuper(targetUid)) {
+      throw new MjszBizEx(400, "uid cannot be admin");
     }
     int mode = normalizePricingMode(request.getMode());
     String price = normalizePrice(request.getPrice());
@@ -165,6 +173,9 @@ public class MjszSvcImpl implements MjszSvc {
     Map<String, Object> row = rows.get(0);
 
     int safeUid = request.getUid() == null ? intValue(row.get("uid"), 0) : requirePositive(request.getUid(), "uid must be positive");
+    if (adminRoleSupport.isAdminOrSuper(safeUid)) {
+      throw new MjszBizEx(400, "uid cannot be admin");
+    }
     int safeCid = request.getCid() == null ? intValue(row.get("cid"), 0) : requirePositive(request.getCid(), "cid must be positive");
     int safeMode =
       request.getMode() == null ? normalizePricingMode(intValue(row.get("mode"), 0)) : normalizePricingMode(request.getMode());
@@ -357,7 +368,7 @@ public class MjszSvcImpl implements MjszSvc {
 
   private void ensureAdmin(Integer uid) {
     ensureAuthenticated(uid);
-    if (!Integer.valueOf(1).equals(uid)) {
+    if (!adminRoleSupport.isAdminOrSuper(uid)) {
       throw new MjszBizEx(403, "No permission");
     }
   }

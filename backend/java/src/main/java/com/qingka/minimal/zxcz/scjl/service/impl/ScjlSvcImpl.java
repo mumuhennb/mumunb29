@@ -1,6 +1,7 @@
 package com.qingka.minimal.zxcz.scjl.service.impl;
 
 import com.qingka.common.exception.BizException;
+import com.qingka.minimal.security.AdminRoleSupport;
 import com.qingka.minimal.zxcz.scjl.dto.ScjlOrderReq;
 import com.qingka.minimal.zxcz.scjl.mapper.ScjlMap;
 import com.qingka.minimal.zxcz.scjl.service.ScjlSvc;
@@ -23,9 +24,11 @@ public class ScjlSvcImpl implements ScjlSvc {
   private static final DateTimeFormatter DATE_TIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
   private final ScjlMap scjlMap;
+  private final AdminRoleSupport adminRoleSupport;
 
-  public ScjlSvcImpl(ScjlMap scjlMap) {
+  public ScjlSvcImpl(ScjlMap scjlMap, AdminRoleSupport adminRoleSupport) {
     this.scjlMap = scjlMap;
+    this.adminRoleSupport = adminRoleSupport;
   }
 
   @Override
@@ -439,7 +442,7 @@ public class ScjlSvcImpl implements ScjlSvc {
   }
 
   private boolean isAdmin(Integer uid) {
-    return Integer.valueOf(1).equals(uid);
+    return adminRoleSupport.isAdminOrSuper(uid);
   }
 
   private boolean canManual(String status) {

@@ -1,0 +1,131 @@
+﻿name: security-quality-gate
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  quality-and-encoding:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Encoding guard
+        run: pnpm run check:encoding
+
+      - name: i18n key parity guard
+        run: pnpm run check:i18n
+
+      - name: Frontend build
+        run: pnpm run build
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Backend compile
+        run: mvn -q -DskipTests compile -f backend/java/pom.xml
+
+  sca-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: SCA gate (pnpm audit + waiver)
+        run: pnpm run check:sca
+
+  sast-semgrep:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run Semgrep SAST
+        uses: returntocorp/semgrep-action@v1
+        with:
+          config: >-
+            p/security-audit
+            p/secrets
+
+  dast-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build frontend
+        run: pnpm run build
+
+      - name: Start preview server
+        shell: bash
+        run: |
+          pnpm -s serve --host 127.0.0.1 --port 4173 > /tmp/preview.log 2>&1 &
+          echo $! > /tmp/preview.pid
+          for i in {1..30}; do
+            if curl -fsS http://127.0.0.1:4173 >/dev/null; then
+              echo "preview is ready"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "preview startup failed"
+          cat /tmp/preview.log
+          exit 1
+
+      - name: Basic DAST smoke
+        run: DAST_BASE_URL=http://127.0.0.1:4173 pnpm run check:dast
+
+      - name: Stop preview server
+        if: always()
+        shell: bash
+        run: |
+          if [ -f /tmp/preview.pid ]; then
+            kill $(cat /tmp/preview.pid) || true
+          fi

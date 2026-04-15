@@ -63,6 +63,9 @@ declare namespace Api {
       sitename?: string
       logo?: string
       ico?: string
+      register_need_vercode?: string
+      login_slider_verify_enabled?: string
+      login_digit_verify_enabled?: string
     }
   }
 
@@ -72,6 +75,8 @@ declare namespace Api {
     interface LoginParams {
       userName: string
       password: string
+      vercode?: string
+      captchaId?: string
     }
 
     /** 登录响应 */
@@ -79,6 +84,12 @@ declare namespace Api {
       token: string
       refreshToken: string
     }
+
+    interface RefreshTokenParams {
+      refreshToken: string
+    }
+
+    type RefreshTokenResponse = LoginResponse
 
     interface RegisterSendCodeParams {
       user: string
@@ -88,6 +99,12 @@ declare namespace Api {
       email: string
       expireSec: number
       cooldownSec: number
+    }
+
+    interface LoginCaptchaResponse {
+      captchaId: string
+      captchaImage: string
+      expireSec: number
     }
 
     interface RegisterParams {

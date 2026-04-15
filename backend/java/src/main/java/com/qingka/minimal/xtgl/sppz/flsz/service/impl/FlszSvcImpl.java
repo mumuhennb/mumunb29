@@ -3,6 +3,7 @@ package com.qingka.minimal.xtgl.sppz.flsz.service.impl;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.qingka.minimal.common.PageData;
+import com.qingka.minimal.security.AdminRoleSupport;
 import com.qingka.minimal.xtgl.sppz.flsz.exception.FlszBizEx;
 import com.qingka.minimal.xtgl.sppz.flsz.dto.FlszListItem;
 import com.qingka.minimal.xtgl.sppz.flsz.dto.FlszSaveRequest;
@@ -36,10 +37,12 @@ public class FlszSvcImpl implements FlszSvc {
 
   private final JdbcTemplate jdbc;
   private final ObjectMapper objectMapper;
+  private final AdminRoleSupport adminRoleSupport;
 
-  public FlszSvcImpl(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper) {
+  public FlszSvcImpl(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper, AdminRoleSupport adminRoleSupport) {
     this.jdbc = jdbcTemplate;
     this.objectMapper = objectMapper;
+    this.adminRoleSupport = adminRoleSupport;
   }
 
   @Override
@@ -686,7 +689,7 @@ public class FlszSvcImpl implements FlszSvc {
 
   private void ensureAdmin(Integer currentUid) {
     ensureAuthenticated(currentUid);
-    if (!Integer.valueOf(1).equals(currentUid)) {
+    if (!adminRoleSupport.isAdminOrSuper(currentUid)) {
       throw new FlszBizEx(403, "No permission");
     }
   }

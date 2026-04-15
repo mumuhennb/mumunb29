@@ -18,6 +18,9 @@ public class HypzMap {
 
   public HypzMap(JdbcTemplate jdbc) {
     this.jdbc = jdbc;
+    ensureHuoyuanOrderSyncColumn();
+    ensureHuoyuanBizCategoryColumn();
+    ensureHuoyuanGoodsColumn();
   }
 
   public Long countByFilter(String whereSql, List<Object> args) {
@@ -41,6 +44,10 @@ public class HypzMap {
 
   public int update(String sql, Object... args) {
     return jdbc.update(sql, args);
+  }
+
+  public void execute(String sql) {
+    jdbc.execute(sql);
   }
 
   public Integer insertAndReturnKey(String sql, List<Object> values) {
@@ -80,6 +87,50 @@ public class HypzMap {
 
   public void clearColumnCache() {
     columnExistsCache.clear();
+  }
+
+  private void ensureHuoyuanOrderSyncColumn() {
+    try {
+      if (hasColumn("qingka_wangke_huoyuan", "order_sync_kg")) {
+        return;
+      }
+      jdbc.execute(
+        "ALTER TABLE `qingka_wangke_huoyuan` "
+          + "ADD COLUMN `order_sync_kg` tinyint(1) NOT NULL DEFAULT 1 COMMENT '璁㈠崟鍚屾寮€鍏筹細1寮€0鍏? AFTER `status`"
+      );
+      clearColumnCache();
+    } catch (Exception ignore) {
+      // ignore DDL errors to keep compatibility with restricted DB accounts
+    }
+  }
+
+  private void ensureHuoyuanBizCategoryColumn() {
+    try {
+      if (hasColumn("qingka_wangke_huoyuan", "biz_category")) {
+        return;
+      }
+      jdbc.execute(
+        "ALTER TABLE `qingka_wangke_huoyuan` "
+          + "ADD COLUMN `biz_category` varchar(32) NULL DEFAULT 'wangke' COMMENT '澶х被锛歸angke/lunwen/daka/yundong/gaizhangbingli/qiangguo' AFTER `pt`"
+      );
+      clearColumnCache();
+    } catch (Exception ignore) {
+      // ignore DDL errors to keep compatibility with restricted DB accounts
+    }
+  }
+
+  private void ensureHuoyuanGoodsColumn() {
+    try {
+      if (!hasColumn("qingka_wangke_huoyuan", "goods_pz")) {
+        jdbc.execute(
+          "ALTER TABLE `qingka_wangke_huoyuan` "
+            + "ADD COLUMN `goods_pz` json DEFAULT NULL COMMENT '通用商品/价格配置JSON' AFTER `qiehuanxiangmu_pz`"
+        );
+        clearColumnCache();
+      }
+    } catch (Exception ignore) {
+      // ignore DDL errors to keep compatibility with restricted DB accounts
+    }
   }
 
   public List<Map<String, Object>> queryDistinctTypesFromHuoyuan() {
@@ -139,3 +190,4 @@ public class HypzMap {
     return jdbc.queryForList(sql, allArgs.toArray());
   }
 }
+

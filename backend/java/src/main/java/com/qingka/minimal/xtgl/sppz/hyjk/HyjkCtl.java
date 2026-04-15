@@ -66,6 +66,45 @@ public class HyjkCtl {
     }
   }
 
+  @PostMapping("/config/base")
+  public Resp<Boolean> saveBaseConfig(
+    @RequestBody(required = false) Map<String, Object> payload,
+    HttpServletRequest request
+  ) {
+    try {
+      hyjkSvc.saveBaseConfig(uid(request), payload);
+      return Resp.success(true);
+    } catch (RuntimeException ex) {
+      return fail(ex);
+    }
+  }
+
+  @PostMapping("/config/sources")
+  public Resp<Boolean> saveSourcesConfig(
+    @RequestBody(required = false) Map<String, Object> payload,
+    HttpServletRequest request
+  ) {
+    try {
+      hyjkSvc.saveSourcesConfig(uid(request), payload);
+      return Resp.success(true);
+    } catch (RuntimeException ex) {
+      return fail(ex);
+    }
+  }
+
+  @PostMapping("/config/rules")
+  public Resp<Boolean> saveRulesConfig(
+    @RequestBody(required = false) Map<String, Object> payload,
+    HttpServletRequest request
+  ) {
+    try {
+      hyjkSvc.saveRulesConfig(uid(request), payload);
+      return Resp.success(true);
+    } catch (RuntimeException ex) {
+      return fail(ex);
+    }
+  }
+
   @DeleteMapping("/config")
   public Resp<Boolean> clearConfig(HttpServletRequest request) {
     try {
@@ -130,6 +169,15 @@ public class HyjkCtl {
   public Resp<Map<String, Object>> executePrefixReplace(HttpServletRequest request) {
     try {
       return Resp.success(hyjkSvc.executePrefixReplace(uid(request)));
+    } catch (RuntimeException ex) {
+      return fail(ex);
+    }
+  }
+
+  @PostMapping("/prefix/impact-preview")
+  public Resp<Map<String, Object>> previewPrefixReplaceImpact(HttpServletRequest request) {
+    try {
+      return Resp.success(hyjkSvc.previewPrefixReplaceImpact(uid(request)));
     } catch (RuntimeException ex) {
       return fail(ex);
     }

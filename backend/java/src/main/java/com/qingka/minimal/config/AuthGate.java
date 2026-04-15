@@ -45,7 +45,7 @@ public class AuthGate implements HandlerInterceptor {
     }
 
     private void writeUnauthorized(HttpServletResponse response) throws IOException {
-        response.setStatus(200);
+        response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
         response.setContentType("application/json;charset=UTF-8");
         String json = "{\"code\":401,\"msg\":\"" + UNAUTHORIZED_MSG + "\",\"data\":null}";

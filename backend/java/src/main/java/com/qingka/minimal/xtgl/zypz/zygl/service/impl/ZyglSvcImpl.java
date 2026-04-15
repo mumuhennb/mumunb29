@@ -1,6 +1,7 @@
 package com.qingka.minimal.xtgl.zypz.zygl.service.impl;
 
 import com.qingka.minimal.common.PageData;
+import com.qingka.minimal.security.AdminRoleSupport;
 import com.qingka.minimal.service.WangkeLogSvc;
 import com.qingka.minimal.xtgl.zypz.zygl.dto.ZyglConfigSaveReq;
 import com.qingka.minimal.xtgl.zypz.zygl.exception.ZyglBizEx;
@@ -25,10 +26,12 @@ public class ZyglSvcImpl implements ZyglSvc {
 
   private final ZyglMap zyglMap;
   private final WangkeLogSvc wangkeLogSvc;
+  private final AdminRoleSupport adminRoleSupport;
 
-  public ZyglSvcImpl(ZyglMap zyglMap, WangkeLogSvc wangkeLogSvc) {
+  public ZyglSvcImpl(ZyglMap zyglMap, WangkeLogSvc wangkeLogSvc, AdminRoleSupport adminRoleSupport) {
     this.zyglMap = zyglMap;
     this.wangkeLogSvc = wangkeLogSvc;
+    this.adminRoleSupport = adminRoleSupport;
   }
 
   @Override
@@ -645,7 +648,7 @@ public class ZyglSvcImpl implements ZyglSvc {
 
   private void ensureAdmin(Integer currentUid) {
     ensureAuthenticated(currentUid);
-    if (!Integer.valueOf(1).equals(currentUid)) {
+    if (!adminRoleSupport.isAdminOrSuper(currentUid)) {
       throw new ZyglBizEx(403, "No permission");
     }
   }

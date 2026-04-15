@@ -1,0 +1,9 @@
+﻿{
+  "updatedAt": "2026-04-02",
+  "owner": "security",
+  "waivedAdvisoryIds": [1108110, 1108111],
+  "notes": {
+    "1108110": "xlsx GHSA-4r6h-8v6p-xvw6: npm distribution has no patched release; tracked by KB-SEC-0006",
+    "1108111": "xlsx GHSA-5pgg-2g8v-p4x9: npm distribution has no patched release; tracked by KB-SEC-0006"
+  }
+}

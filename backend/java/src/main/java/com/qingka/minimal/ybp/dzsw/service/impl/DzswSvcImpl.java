@@ -34,7 +34,7 @@ public class DzswSvcImpl implements DzswSvc {
             throw new RuntimeException("用户不存在");
         }
 
-        boolean all = isAdmin(uid);
+        boolean all = dzswMap.isManager(uid);
         LocalDate today = LocalDate.now();
         String todayStart = dt(today.atStartOfDay());
         String nextDayStart = dt(today.plusDays(1).atStartOfDay());
@@ -65,7 +65,8 @@ public class DzswSvcImpl implements DzswSvc {
         int totalOrders = toInt(agg.get("total_orders"));
         int completedOrders = toInt(agg.get("completed_orders"));
         int pendingOrders = toInt(agg.get("pending_orders"));
-        int processingOrders = Math.max(totalOrders - completedOrders - pendingOrders, 0);
+        int failedOrders = toInt(agg.get("failed_orders"));
+        int processingOrders = Math.max(totalOrders - completedOrders - pendingOrders - failedOrders, 0);
 
         double totalFee = round2(toDouble(agg.get("total_fee")));
         double completedFee = round2(toDouble(agg.get("completed_fee")));
@@ -79,10 +80,13 @@ public class DzswSvcImpl implements DzswSvc {
         double todaySalesChangePercent = round2(calcChangePercent(todayFee, yesterdayFee));
         double monthGrowthPercent = round2(calcChangePercent(monthFee, lastMonthFee));
 
-        int totalProducts = dzswMap.selectTotalProducts(all, uid);
-        List<Integer> totalProductTrend = dzswMap.selectTopProductTrend(all, uid, 6);
-        while (totalProductTrend.size() < 6) {
-            totalProductTrend.add(0);
+        int totalProducts = dzswMap.selectTotalProductsInRange(all, uid, days30Start, nextDayStart);
+        List<Integer> totalProductTrend = new ArrayList<>();
+        for (int i = 5; i >= 0; i -= 1) {
+            LocalDate monthDate = today.minusMonths(i).withDayOfMonth(1);
+            String start = dt(monthDate.atStartOfDay());
+            String end = dt(monthDate.plusMonths(1).atStartOfDay());
+            totalProductTrend.add(dzswMap.selectTotalProductsInRange(all, uid, start, end));
         }
 
         List<Integer> trendPositive = new ArrayList<>();
@@ -131,6 +135,25 @@ public class DzswSvcImpl implements DzswSvc {
             dayCompletionRateSeries.add(rate);
         }
 
+        int daysInMonth = today.getDayOfMonth();
+        List<Double> monthCompletionRateSeries = initZeroDoubleList(daysInMonth);
+        for (Map<String, Object> row : dzswMap.selectDailyCompletionSeries(all, uid, monthStart, nextMonthStart)) {
+            int day = toInt(row.get("dd"));
+            int total = toInt(row.get("total"));
+            int completed = toInt(row.get("completed"));
+            double rate = total > 0 ? round2((double) completed / total * 100D) : 0D;
+            if (day >= 1 && day <= daysInMonth) {
+                monthCompletionRateSeries.set(day - 1, rate);
+            }
+        }
+
+        Map<String, Object> todayStatus = dzswMap.selectStatusStats(all, uid, todayStart, nextDayStart);
+        int todayOrders = toInt(todayStatus.get("total"));
+        int todayCompleted = toInt(todayStatus.get("completed"));
+        int todayPending = toInt(todayStatus.get("pending"));
+        int todayFailed = toInt(todayStatus.get("failed"));
+        double todayCompletionRate = todayOrders > 0 ? round2((double) todayCompleted / todayOrders * 100D) : 0D;
+
         int weekOrders = dzswMap.countOrders(all, uid, weekStart, nextWeekStart);
         double weekFee = round2(dzswMap.sumFees(all, uid, weekStart, nextWeekStart));
         double prevWeekFee = round2(dzswMap.sumFees(all, uid, prevWeekStart, weekStart));
@@ -157,12 +180,28 @@ public class DzswSvcImpl implements DzswSvc {
         }
 
         List<Double> annualBars = initZeroDoubleList(12);
-        List<Map<String, Object>> annualRows = dzswMap.selectAnnualFeeSeries(all, uid, yearStart, nextYearStart);
+        List<Double> annualCompletedBars = initZeroDoubleList(12);
+        List<Map<String, Object>> annualRows = dzswMap.selectAnnualFeeCompare(all, uid, yearStart, nextYearStart);
         for (Map<String, Object> row : annualRows) {
             int month = toInt(row.get("mm"));
             if (month >= 1 && month <= 12) {
-                annualBars.set(month - 1, round2(toDouble(row.get("fee"))));
+                annualBars.set(month - 1, round2(toDouble(row.get("total_fee"))));
+                annualCompletedBars.set(month - 1, round2(toDouble(row.get("completed_fee"))));
             }
+        }
+        List<String> annualMonths = new ArrayList<>();
+        List<Double> annualTotalRecent = new ArrayList<>();
+        List<Double> annualCompletedRecent = new ArrayList<>();
+        List<Double> annualProcessingRecent = new ArrayList<>();
+        for (int i = 5; i >= 0; i -= 1) {
+            LocalDate monthDate = today.minusMonths(i).withDayOfMonth(1);
+            int monthIndex = monthDate.getMonthValue() - 1;
+            double total = annualBars.get(monthIndex);
+            double completed = annualCompletedBars.get(monthIndex);
+            annualMonths.add(monthDate.getMonthValue() + "月");
+            annualTotalRecent.add(total);
+            annualCompletedRecent.add(completed);
+            annualProcessingRecent.add(round2(Math.max(total - completed, 0D)));
         }
 
         List<Map<String, Object>> txLogs = dzswMap.selectRecentLogs(all, uid, 5);
@@ -182,16 +221,14 @@ public class DzswSvcImpl implements DzswSvc {
         List<Map<String, Object>> recentOrderRows = dzswMap.selectRecentOrders(all, uid, 6);
         List<Map<String, Object>> recentTransaction = new ArrayList<>();
         for (Map<String, Object> row : recentOrderRows) {
+            String courseName = abbreviate(toStr(row.get("kcname")), 18);
+            String account = maskAccount(toStr(row.get("user")));
+            String fee = "¥" + format2(toDouble(row.get("fees")));
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("time", formatTimelineTime(toStr(row.get("addtime"))));
             item.put("status", mapOrderStatusColor(toStr(row.get("dockstatus")), toStr(row.get("status"))));
-            item.put(
-                    "content",
-                    "订单 #" + toInt(row.get("oid"))
-                            + " " + abbreviate(toStr(row.get("kcname")), 18)
-                            + " ¥" + format2(toDouble(row.get("fees")))
-            );
-            item.put("code", maskAccount(toStr(row.get("user"))));
+            item.put("content", courseName + " | " + account + " | " + fee);
+            item.put("code", "");
             recentTransaction.add(item);
         }
 
@@ -212,15 +249,18 @@ public class DzswSvcImpl implements DzswSvc {
         for (int i = 0; i < hotProductRows.size(); i += 1) {
             Map<String, Object> row = hotProductRows.get(i);
             int sales = toInt(row.get("sales_count"));
+            int completed = toInt(row.get("completed_count"));
             int processing = toInt(row.get("processing_count"));
-            int stock = clampInt(100 - processing * 5, 0, 100);
+            int completionRate = sales > 0 ? clampInt((int) Math.round((double) completed / sales * 100D), 0, 100) : 0;
             int percentage = maxHotSales > 0 ? (int) Math.round((double) sales / maxHotSales * 100D) : 0;
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("name", toStr(row.get("name"), "-"));
             item.put("category", toStr(row.get("category"), "-"));
             item.put("price", round2(toDouble(row.get("avg_price"))));
-            item.put("stock", stock);
+            item.put("stock", completionRate);
             item.put("sales", sales);
+            item.put("completed", completed);
+            item.put("processing", processing);
             item.put("percentage", clampInt(percentage, 0, 100));
             item.put("color", hotProductColors[i % hotProductColors.length]);
             hotProductsList.add(item);
@@ -231,21 +271,30 @@ public class DzswSvcImpl implements DzswSvc {
         Map<String, Object> banner = new LinkedHashMap<>();
         banner.put("todaySales", todayFee);
         banner.put("todaySalesChangePercent", todaySalesChangePercent);
+        banner.put("todayOrders", todayOrders);
+        banner.put("todayCompleted", todayCompleted);
+        banner.put("todayCompletionRate", todayCompletionRate);
+        banner.put("scopeLabel", all ? "全站数据" : "我的数据");
         data.put("banner", banner);
 
         Map<String, Object> totalOrderVolume = new LinkedHashMap<>();
         totalOrderVolume.put("total", totalOrders);
         totalOrderVolume.put("monthGrowthPercent", monthGrowthPercent);
+        totalOrderVolume.put("failed", failedOrders);
+        totalOrderVolume.put("todayPending", todayPending);
+        totalOrderVolume.put("todayFailed", todayFailed);
         List<Map<String, Object>> orderRing = new ArrayList<>();
         orderRing.add(nameValue("已完成", completedOrders));
         orderRing.add(nameValue("进行中", processingOrders));
         orderRing.add(nameValue("待处理", pendingOrders));
+        orderRing.add(nameValue("异常/取消", failedOrders));
         totalOrderVolume.put("ring", orderRing);
         data.put("totalOrderVolume", totalOrderVolume);
 
         Map<String, Object> totalProductsData = new LinkedHashMap<>();
         totalProductsData.put("total", totalProducts);
         totalProductsData.put("trend", totalProductTrend);
+        totalProductsData.put("label", "近30天活跃课程");
         data.put("totalProducts", totalProductsData);
 
         Map<String, Object> salesTrend = new LinkedHashMap<>();
@@ -274,9 +323,9 @@ public class DzswSvcImpl implements DzswSvc {
         data.put("salesGrowth", salesGrowth);
 
         Map<String, Object> cartConversionRate = new LinkedHashMap<>();
-        cartConversionRate.put("value", monthCompleted);
+        cartConversionRate.put("value", monthCompletionRate);
         cartConversionRate.put("percentage", monthCompletionRateDiff);
-        cartConversionRate.put("chartData", dayCompletionRateSeries);
+        cartConversionRate.put("chartData", monthCompletionRateSeries);
         data.put("cartConversionRate", cartConversionRate);
 
         Map<String, Object> hotCommodity = new LinkedHashMap<>();
@@ -285,7 +334,11 @@ public class DzswSvcImpl implements DzswSvc {
         data.put("hotCommodity", hotCommodity);
 
         Map<String, Object> annualSales = new LinkedHashMap<>();
-        annualSales.put("bars", annualBars);
+        annualSales.put("bars", annualTotalRecent);
+        annualSales.put("months", annualMonths);
+        annualSales.put("totalBars", annualTotalRecent);
+        annualSales.put("completedBars", annualCompletedRecent);
+        annualSales.put("processingBars", annualProcessingRecent);
         annualSales.put("onlineSales", yearCompletedFee);
         annualSales.put("offlineSales", yearProcessingFee);
         data.put("annualSales", annualSales);
@@ -301,6 +354,11 @@ public class DzswSvcImpl implements DzswSvc {
         Map<String, Object> hotProductsWrap = new LinkedHashMap<>();
         hotProductsWrap.put("list", hotProductsList);
         data.put("hotProductsList", hotProductsWrap);
+
+        Map<String, Object> scope = new LinkedHashMap<>();
+        scope.put("adminView", all);
+        scope.put("uid", uid);
+        data.put("scope", scope);
 
         return data;
     }
@@ -470,10 +528,6 @@ public class DzswSvcImpl implements DzswSvc {
         if (value == null) return fallback;
         String out = String.valueOf(value).trim();
         return out.isEmpty() ? fallback : out;
-    }
-
-    private boolean isAdmin(Integer uid) {
-        return uid != null && uid == 1;
     }
 
     private void mustUid(Integer uid) {

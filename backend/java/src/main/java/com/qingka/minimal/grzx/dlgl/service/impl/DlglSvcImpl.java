@@ -1,7 +1,6 @@
 package com.qingka.minimal.grzx.dlgl.service.impl;
 
 import com.qingka.common.exception.BizException;
-import com.qingka.minimal.service.WangkeLogSvc;
 import com.qingka.minimal.grzx.dlgl.dto.DlglActiveReq;
 import com.qingka.minimal.grzx.dlgl.dto.DlglAddReq;
 import com.qingka.minimal.grzx.dlgl.dto.DlglBatchDeleteReq;
@@ -15,6 +14,9 @@ import com.qingka.minimal.grzx.dlgl.dto.DlglUidMoneyReq;
 import com.qingka.minimal.grzx.dlgl.dto.DlglUidReq;
 import com.qingka.minimal.grzx.dlgl.mapper.DlglMap;
 import com.qingka.minimal.grzx.dlgl.service.DlglSvc;
+import com.qingka.minimal.security.AdminRoleSupport;
+import com.qingka.minimal.service.WangkeLogSvc;
+import com.qingka.minimal.security.PasswordCodec;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.security.SecureRandom;
@@ -33,21 +35,29 @@ import org.springframework.transaction.annotation.Transactional;
 public class DlglSvcImpl implements DlglSvc {
   private static final DateTimeFormatter DATE_TIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
   private static final BigDecimal MIN_AGENT_RATE = new BigDecimal("0.2");
-  private static final BigDecimal KEY_OPEN_FEE = new BigDecimal("5");
+  private static final BigDecimal DEFAULT_KEY_OPEN_FEE = new BigDecimal("5");
   private static final BigDecimal RATE_CHANGE_FEE = new BigDecimal("3");
   private static final String DEFAULT_ADD_PASS = "abc123456";
   private static final int MIN_PASSWORD_LENGTH = 6;
   private static final int MAX_PASSWORD_LENGTH = 32;
   private static final String KEY_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-  private static final List<String> MANAGER_ROLE_KEYS = List.of("R_SUPER", "R_ADMIN");
 
   private final DlglMap dlglMap;
+  private final PasswordCodec passwordCodec;
   private final WangkeLogSvc wangkeLogSvc;
+  private final AdminRoleSupport adminRoleSupport;
   private final SecureRandom secureRandom = new SecureRandom();
 
-  public DlglSvcImpl(DlglMap dlglMap, WangkeLogSvc wangkeLogSvc) {
+  public DlglSvcImpl(
+    DlglMap dlglMap,
+    PasswordCodec passwordCodec,
+    WangkeLogSvc wangkeLogSvc,
+    AdminRoleSupport adminRoleSupport
+  ) {
     this.dlglMap = dlglMap;
+    this.passwordCodec = passwordCodec;
     this.wangkeLogSvc = wangkeLogSvc;
+    this.adminRoleSupport = adminRoleSupport;
   }
 
   @Override
@@ -69,7 +79,12 @@ public class DlglSvcImpl implements DlglSvc {
     StringBuilder where = new StringBuilder(" WHERE 1=1");
     if (admin) {
       if (keyword == null) {
-        where.append(" AND u.uid <> 1");
+        where.append(
+          " AND NOT EXISTS (SELECT 1 FROM qingka_wangke_user_role ur "
+            + "JOIN qingka_wangke_role r ON r.id = ur.role_id "
+            + "WHERE ur.uid = u.uid AND COALESCE(r.status,1)=1 AND COALESCE(r.enabled,1)=1 "
+            + "AND UPPER(TRIM(IFNULL(r.role_key,''))) IN ('R_SUPER','R_ADMIN','SUPER','ADMIN'))"
+        );
       } else {
         applyTypeFilter(where, args, type, keyword, null);
       }
@@ -129,6 +144,14 @@ public class DlglSvcImpl implements DlglSvc {
   public DlglLevelOptionsRes levelOptions(Integer currentUid) {
     Map<String, Object> current = requireUser(currentUid);
     BigDecimal minRate = safeNum(toDecimal(current.get("addprice")));
+    BigDecimal topUserAddprice = getConfigDecimal("agent_top_addprice", BigDecimal.ZERO);
+    boolean flatOpenEnabled = configEnabled("agent_flat_open_enabled", false);
+    boolean flatOpenAllowed = flatOpenEnabled && minRate.compareTo(topUserAddprice) == 0;
+    boolean userHtkhEnabled = !"0".equals(getConfigText("user_htkh", "1"));
+    BigDecimal flatOpenExtraFee = getConfigDecimal("agent_flat_open_extra_fee", BigDecimal.ZERO);
+    if (flatOpenExtraFee.compareTo(BigDecimal.ZERO) < 0) {
+      flatOpenExtraFee = BigDecimal.ZERO;
+    }
     List<Map<String, Object>> rows = dlglMap.listLevels(minRate);
 
     List<DlglLevelItem> levels = new ArrayList<>();
@@ -148,6 +171,10 @@ public class DlglSvcImpl implements DlglSvc {
     res.setDefaultPass(getConfigText("user_pass", DEFAULT_ADD_PASS));
     res.setAdmin(isManager(currentUid, current));
     res.setCrossRechargeEnabled(hasCrossRechargePermission(current));
+    res.setUserHtkhEnabled(userHtkhEnabled);
+    res.setFlatOpenAllowed(flatOpenAllowed);
+    res.setAgentFlatOpenExtraFee(scale2(flatOpenExtraFee));
+    res.setApiKeyOpenFee(resolveDlglKeyOpenFee());
     return res;
   }
 
@@ -180,8 +207,15 @@ public class DlglSvcImpl implements DlglSvc {
     }
 
     BigDecimal currentRate = safeNum(toDecimal(current.get("addprice")));
+    BigDecimal topUserAddprice = getConfigDecimal("agent_top_addprice", BigDecimal.ZERO);
+    boolean flatOpen = targetRate.compareTo(currentRate) == 0;
+    boolean topUser = currentRate.compareTo(topUserAddprice) == 0;
+    boolean flatOpenEnabled = configEnabled("agent_flat_open_enabled", false);
     if (targetRate.compareTo(currentRate) < 0) {
       throw new BizException(400, "下级费率不能低于当前用户费率");
+    }
+    if (flatOpen && (!flatOpenEnabled || !topUser)) {
+      throw new BizException(400, "当前账号不支持平开");
     }
     if (targetRate.compareTo(MIN_AGENT_RATE) < 0) {
       throw new BizException(400, "费率不合法");
@@ -191,14 +225,27 @@ public class DlglSvcImpl implements DlglSvc {
     BigDecimal childRecharge = level == null ? BigDecimal.ZERO : safeNum(toDecimal(level.get("money")));
     BigDecimal kochu = calcDeduction(childRecharge, currentRate, targetRate);
     BigDecimal userKtmoney = getConfigDecimal("user_ktmoney", BigDecimal.ZERO);
-    BigDecimal totalDeduction = scale2(kochu.add(userKtmoney));
+    BigDecimal flatOpenExtra = flatOpen ? getConfigDecimal("agent_flat_open_extra_fee", BigDecimal.ZERO) : BigDecimal.ZERO;
+    if (flatOpenExtra.compareTo(BigDecimal.ZERO) < 0) {
+      flatOpenExtra = BigDecimal.ZERO;
+    }
+    BigDecimal totalDeduction = scale2(kochu.add(userKtmoney).add(flatOpenExtra));
 
     if (safeNum(toDecimal(current.get("money"))).compareTo(totalDeduction) < 0) {
       throw new BizException(400, "余额不足");
     }
 
     String inviteCode = generateUniqueInviteCode(5);
-    Integer newUid = dlglMap.insertAgent(currentUid, user, pass, name, targetRate, nowText(), inviteCode);
+    Integer newUid = dlglMap.insertAgent(
+      currentUid,
+      user,
+      passwordCodec.hash(pass),
+      name,
+      targetRate,
+      nowText(),
+      inviteCode,
+      req
+    );
     if (newUid == null || newUid <= 0) {
       throw new BizException(500, "新增代理失败");
     }
@@ -459,7 +506,8 @@ public class DlglSvcImpl implements DlglSvc {
     if (!normalizeKey(txt(target.get("api_key"))).isEmpty()) {
       throw new BizException(400, "Key已开通");
     }
-    if (safeNum(toDecimal(current.get("money"))).compareTo(KEY_OPEN_FEE) < 0) {
+    BigDecimal keyOpenFee = resolveDlglKeyOpenFee();
+    if (safeNum(toDecimal(current.get("money"))).compareTo(keyOpenFee) < 0) {
       throw new BizException(400, "余额不足");
     }
 
@@ -467,8 +515,13 @@ public class DlglSvcImpl implements DlglSvc {
     if (dlglMap.updateApiKey(req.getUid(), apiKey) <= 0) {
       throw new BizException(500, "开通Key失败");
     }
-    deductMoney(currentUid, KEY_OPEN_FEE);
-    recordAction(currentUid, "开通Key", "为 UID:" + req.getUid() + " 开通 Key，扣费 5 元", KEY_OPEN_FEE.negate());
+    deductMoney(currentUid, keyOpenFee);
+    recordAction(
+      currentUid,
+      "开通Key",
+      "为 UID:" + req.getUid() + " 开通 Key，扣费 " + keyOpenFee.toPlainString() + " 元",
+      keyOpenFee.negate()
+    );
     recordAction(req.getUid(), "开通Key", "上级[" + currentDisplayName(current) + "]已为您开通 Key", BigDecimal.ZERO);
   }
 
@@ -568,7 +621,7 @@ public class DlglSvcImpl implements DlglSvc {
       throw new BizException(400, "不能重置自身密码");
     }
 
-    if (dlglMap.updatePassword(req.getUid(), pass) <= 0) {
+    if (dlglMap.updatePassword(req.getUid(), passwordCodec.hash(pass)) <= 0) {
       throw new BizException(500, "重置密码失败");
     }
 
@@ -751,10 +804,7 @@ public class DlglSvcImpl implements DlglSvc {
   }
 
   private boolean isManager(Integer currentUid, Map<String, Object> user) {
-    if (toInt(user.get("uid"), 0) == 1) {
-      return true;
-    }
-    return dlglMap.hasAnyRole(currentUid, MANAGER_ROLE_KEYS);
+    return adminRoleSupport.isAdminOrSuper(currentUid);
   }
 
   private boolean hasCrossRechargePermission(Map<String, Object> user) {
@@ -858,6 +908,14 @@ public class DlglSvcImpl implements DlglSvc {
     return txt(user.get("user"));
   }
 
+  private BigDecimal resolveDlglKeyOpenFee() {
+    BigDecimal value = getConfigDecimal("apikeyfy", DEFAULT_KEY_OPEN_FEE);
+    if (value.compareTo(BigDecimal.ZERO) < 0) {
+      return BigDecimal.ZERO;
+    }
+    return scale2(value);
+  }
+
   private String getConfigText(String key, String defaultValue) {
     String value = dlglMap.findConfigValue(key);
     if (value == null || value.isBlank()) {
@@ -876,6 +934,15 @@ public class DlglSvcImpl implements DlglSvc {
     } catch (Exception ignore) {
       return defaultValue;
     }
+  }
+
+  private boolean configEnabled(String key, boolean defaultValue) {
+    String value = dlglMap.findConfigValue(key);
+    if (value == null || value.isBlank()) {
+      return defaultValue;
+    }
+    String text = value.trim().toLowerCase();
+    return "1".equals(text) || "true".equals(text) || "on".equals(text) || "yes".equals(text);
   }
 
   private void recordAction(Integer uid, String type, String text, BigDecimal money) {

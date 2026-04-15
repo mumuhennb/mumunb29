@@ -47,7 +47,24 @@ implements DdlbService {
     private static final DateTimeFormatter DATETIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final TypeReference<List<Map<String, Object>>> LIST_MAP_TYPE = new TypeReference<List<Map<String, Object>>>(){};
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<Map<String, Object>>(){};
-    private static final List<String> CLASS_SWITCH_FIELDS = List.of("gaimi", "zanting", "rizhi", "fankui", "youxian", "qiehuanxiangmu", "zdyfskg", "zdysckg", "zdyscfskg", "shoudongjiaojuankg", "anquanmoshikg", "zhsrzkg");
+    private static final List<String> CLASS_SWITCH_FIELDS = List.of(
+        "gaimi",
+        "zanting",
+        "rizhi",
+        "fankui",
+        "youxian",
+        "qiehuanxiangmu",
+        "zdyfskg",
+        "zdysckg",
+        "zdyscfskg",
+        "shoudongjiaojuankg",
+        "anquanmoshikg",
+        "zhsrzkg",
+        "kechengzhuanhuankg",
+        "shichangxiugaikg",
+        "zhouqixiugaikg",
+        "yjyxuexijilukg"
+    );
     private static final ThreadLocal<Boolean> MANUAL_SYNC_ACTION = ThreadLocal.withInitial(() -> Boolean.FALSE);
     private final JdbcTemplate jdbc;
     private final GatewayHttpClient gatewayHttpClient;
@@ -163,7 +180,7 @@ implements DdlbService {
         arrayList3.add(n4);
         arrayList3.add(n3);
         String string14 = this.buildClassSwitchSelectSql();
-        List<Map<String, Object>> list = this.jdbc.queryForList("SELECT o.*" + string14 + " FROM qingka_wangke_order o LEFT JOIN qingka_wangke_class c ON c.cid = o.cid" + string + " ORDER BY o.oid DESC LIMIT ?, ?", arrayList3.toArray());
+        List<Map<String, Object>> list = this.jdbc.queryForList("SELECT o.*,COALESCE(h.pt,'') AS pt" + string14 + " FROM qingka_wangke_order o LEFT JOIN qingka_wangke_class c ON c.cid = o.cid LEFT JOIN qingka_wangke_huoyuan h ON h.hid = o.hid" + string + " ORDER BY o.oid DESC LIMIT ?, ?", arrayList3.toArray());
         ArrayList<LinkedHashMap<String, Object>> arrayList4 = new ArrayList<LinkedHashMap<String, Object>>();
         for (Map<String, Object> map2 : list) {
             LinkedHashMap<String, Object> linkedHashMap3 = new LinkedHashMap<String, Object>(map2);
@@ -359,13 +376,52 @@ implements DdlbService {
             return this.fail("\u7481\u3220\u5d1f\u7f02\u54c4\u76af\u6d93\u5a43\u7236\u7481\u3220\u5d1f\u9359\u51e4\u7d1d\u93c3\u72b3\u7876\u934b\u6ec4\ue11b");
         }
         Map<String, Object> map2 = this.requireHuoyuan(map.get("hid"));
-        String string2 = OrderValueUtils.joinUrl((String)this.text(map2.get("url")), (String)"/api.php?act=ikunStop");
-        LinkedHashMap<String, String> linkedHashMap = new LinkedHashMap<String, String>();
-        linkedHashMap.put("uid", this.text(map2.get("user")));
-        linkedHashMap.put("key", this.text(map2.get("pass")));
-        linkedHashMap.put("id", string);
-        Map<String, Object> map3 = this.gatewayHttpClient.postForm(string2, linkedHashMap, null);
-        if (!this.isSuccessCode(map3.get("code"))) {
+        String string2 = this.providerType(map2);
+        ArrayList<String> arrayList = new ArrayList<String>();
+        ArrayList<Map<String, Object>> arrayList2 = new ArrayList<Map<String, Object>>();
+        if ("axx".equals(string2) || "aixuexi".equals(string2)) {
+            arrayList.add("/api/stop");
+            LinkedHashMap<String, Object> linkedHashMap = new LinkedHashMap<String, Object>();
+            linkedHashMap.put("id", string);
+            linkedHashMap.put("username", this.text(map.get("user")));
+            arrayList2.add(linkedHashMap);
+        } else if ("xuemei".equals(string2)) {
+            arrayList.add("/api.php?act=ikunStop");
+            LinkedHashMap<String, Object> linkedHashMap = this.authForm(map2);
+            linkedHashMap.put("id", string);
+            arrayList2.add(linkedHashMap);
+        } else if ("benz".equals(string2)) {
+            arrayList.add("/api.php?act=ztdd");
+            LinkedHashMap<String, Object> linkedHashMap = this.authForm(map2);
+            linkedHashMap.put("oid", string);
+            linkedHashMap.put("id", string);
+            arrayList2.add(linkedHashMap);
+        } else if ("skyriver".equals(string2) || "tianhe".equals(string2)) {
+            arrayList.add("/api.php?act=zt");
+            LinkedHashMap<String, Object> linkedHashMap = this.authForm(map2);
+            linkedHashMap.put("id", string);
+            arrayList2.add(linkedHashMap);
+        } else if ("hzw".equals(string2)) {
+            arrayList.add("/api.php?act=stop");
+            LinkedHashMap<String, Object> linkedHashMap = this.authForm(map2);
+            linkedHashMap.put("id", string);
+            arrayList2.add(linkedHashMap);
+        } else {
+            arrayList.add("/api.php?act=ikunStop");
+            arrayList.add("/api.php?act=ztdd");
+            arrayList.add("/api.php?act=zt");
+            arrayList.add("/api/stop");
+            LinkedHashMap<String, Object> linkedHashMap = this.authForm(map2);
+            linkedHashMap.put("id", string);
+            linkedHashMap.put("oid", string);
+            arrayList2.add(linkedHashMap);
+            LinkedHashMap<String, Object> linkedHashMap2 = new LinkedHashMap<String, Object>();
+            linkedHashMap2.put("id", string);
+            linkedHashMap2.put("username", this.text(map.get("user")));
+            arrayList2.add(linkedHashMap2);
+        }
+        Map<String, Object> map3 = this.postFirstSuccess(map2, arrayList, arrayList2, false);
+        if (!this.isProviderSuccess(map3, false)) {
             return this.fail(this.defaultMsg(map3, "\u934b\u6ec4\ue11b\u6fb6\u8fab\u89e6"));
         }
         this.jdbc.update("UPDATE qingka_wangke_order SET status='\u591c\u95f4\u4f11\u606f\u4e2d',uptime=? WHERE oid=?", new Object[]{this.nowText(), n2});
@@ -387,14 +443,23 @@ implements DdlbService {
             return this.fail("\u7487\u30e8\ue179\u9357\u66df\u6e6d\u7035\u89c4\u5e34\u93b4\u612c\u59db\u951b\u5779id \u6d93\u8679\u2516\u951b\u591b\u7d1d\u93c3\u72b3\u7876\u6d7c\u6a3a\u539b\u6d93\u5a42\u5f7f");
         }
         Map<String, Object> map2 = this.requireHuoyuan(map.get("hid"));
-        String string2 = OrderValueUtils.withHttp((String)this.text(map2.get("url"))).replace("xuemei.pro", "xuemei.xyz");
-        String string3 = OrderValueUtils.joinUrl((String)string2, (String)"/api.php?act=youxian");
-        LinkedHashMap<String, String> linkedHashMap = new LinkedHashMap<String, String>();
-        linkedHashMap.put("uid", this.text(map2.get("user")));
-        linkedHashMap.put("key", this.text(map2.get("pass")));
-        linkedHashMap.put("oid", string);
-        Map<String, Object> map3 = this.gatewayHttpClient.postForm(string3, linkedHashMap, null);
-        if (!this.isSuccessCode(map3.get("code"))) {
+        String string2 = this.providerType(map2);
+        ArrayList<String> arrayList = new ArrayList<String>();
+        ArrayList<Map<String, Object>> arrayList2 = new ArrayList<Map<String, Object>>();
+        if ("hzw".equals(string2)) {
+            arrayList.add("/api.php?act=priority");
+            LinkedHashMap<String, Object> linkedHashMap = this.authForm(map2);
+            linkedHashMap.put("id", string);
+            arrayList2.add(linkedHashMap);
+        } else {
+            arrayList.add("/api.php?act=youxian");
+            LinkedHashMap<String, Object> linkedHashMap = this.authForm(map2);
+            linkedHashMap.put("oid", string);
+            linkedHashMap.put("id", string);
+            arrayList2.add(linkedHashMap);
+        }
+        Map<String, Object> map3 = this.postFirstSuccess(map2, arrayList, arrayList2, false);
+        if (!this.isProviderSuccess(map3, false)) {
             return this.fail("\u6d7c\u6a3a\u539b\u6d93\u5a42\u5f7f\u6fb6\u8fab\u89e6: " + this.defaultMsg(map3, "\u6769\u6ec5\ue06c\u6fb6\u52ed\u608a\u6fb6\u8fab\u89e6"));
         }
         this.jdbc.update("UPDATE qingka_wangke_order SET status='\u4f18\u5148\u4e0a\u53f7\u4e2d',uptime=? WHERE oid=?", new Object[]{this.nowText(), n2});
@@ -413,15 +478,55 @@ implements DdlbService {
         }
         Map<String, Object> map2 = this.requireOrder(n2);
         this.ensureOwnedOrAdmin(map2, n);
+        String string2 = this.trimToNull(this.text(map2.get("yid")));
+        if (string2 == null) {
+            return this.fail("\u4e0a\u6e38\u8ba2\u5355\u53f7\u4e3a\u7a7a\uff0c\u65e0\u6cd5\u63d0\u4ea4\u53cd\u9988");
+        }
         Map<String, Object> map3 = this.requireHuoyuan(map2.get("hid"));
-        String string2 = OrderValueUtils.joinUrl((String)this.text(map3.get("url")), (String)"/api.php?act=shouhou");
-        LinkedHashMap<String, String> linkedHashMap = new LinkedHashMap<String, String>();
-        linkedHashMap.put("uid", this.text(map3.get("user")));
-        linkedHashMap.put("key", this.text(map3.get("pass")));
-        linkedHashMap.put("oid", this.text(map2.get("yid")));
-        linkedHashMap.put("fankui", string);
-        Map<String, Object> map4 = this.gatewayHttpClient.postForm(string2, linkedHashMap, null);
-        if (!this.isSuccessCode(map4.get("code"))) {
+        String string3 = this.providerType(map3);
+        ArrayList<String> arrayList = new ArrayList<String>();
+        ArrayList<Map<String, Object>> arrayList2 = new ArrayList<Map<String, Object>>();
+        if ("benz".equals(string3)) {
+            arrayList.add("/gd.php?act=gdapi_feedback");
+            LinkedHashMap<String, Object> linkedHashMap = this.authForm(map3);
+            linkedHashMap.put("oid", string2);
+            linkedHashMap.put("feedback", string);
+            arrayList2.add(linkedHashMap);
+        } else if ("hzw".equals(string3)) {
+            arrayList.add("/api.php?act=submitWorkOrder");
+            LinkedHashMap<String, Object> linkedHashMap = this.authForm(map3);
+            linkedHashMap.put("id", string2);
+            linkedHashMap.put("type", 100);
+            linkedHashMap.put("content", string);
+            arrayList2.add(linkedHashMap);
+        } else if ("skyriver".equals(string3) || "tianhe".equals(string3)) {
+            arrayList.add("/api.php?act=feedback");
+            LinkedHashMap<String, Object> linkedHashMap = this.authForm(map3);
+            linkedHashMap.put("yid", string2);
+            linkedHashMap.put("question", string);
+            arrayList2.add(linkedHashMap);
+        } else if ("axx".equals(string3) || "aixuexi".equals(string3)) {
+            arrayList.add("/api/submitWork");
+            LinkedHashMap<String, Object> linkedHashMap = new LinkedHashMap<String, Object>();
+            linkedHashMap.put("token", this.text(map3.get("pass")));
+            linkedHashMap.put("type", "\u8ba2\u5355\u95ee\u9898");
+            linkedHashMap.put("id", string2);
+            linkedHashMap.put("content", string);
+            arrayList2.add(linkedHashMap);
+        } else {
+            arrayList.add("/api.php?act=shouhou");
+            arrayList.add("/gd.php?act=gdapi_feedback");
+            arrayList.add("/api.php?act=feedback");
+            LinkedHashMap<String, Object> linkedHashMap = this.authForm(map3);
+            linkedHashMap.put("oid", string2);
+            linkedHashMap.put("fankui", string);
+            linkedHashMap.put("feedback", string);
+            linkedHashMap.put("yid", string2);
+            linkedHashMap.put("question", string);
+            arrayList2.add(linkedHashMap);
+        }
+        Map<String, Object> map4 = this.postFirstSuccess(map3, arrayList, arrayList2, false);
+        if (!this.isProviderSuccess(map4, false)) {
             return this.fail(this.defaultMsg(map4, "\u9359\u5d89\ue6ed\u6fb6\u8fab\u89e6"));
         }
         this.jdbc.update("INSERT INTO qingka_wangke_gongdan(uid,region,title,content,state,addtime,oid) VALUES(?,?,?,?,?,?,?)", new Object[]{this.intValue(map2.get("uid"), n), "\u7481\u3220\u5d1f\u95c2\ue1c0\ue57d", "\u6d60\uff47\u608a\u9359\u5d89\ue6ed", string, "\u5f85\u5904\u7406", this.nowText(), n2});
@@ -444,15 +549,54 @@ implements DdlbService {
         if (n3 != 1) {
             return this.ok("\u786e\u5b9a\u8981\u5c06\u8d26\u53f7\u3010" + this.text(map2.get("user")) + "\u3011\u5bc6\u7801\u4fee\u6539\u4e3a\u3010" + string + "\u3011\u5417\uff1f");
         }
+        String string2 = this.trimToNull(this.text(map2.get("yid")));
+        if (string2 == null) {
+            return this.fail("\u4e0a\u6e38\u8ba2\u5355\u53f7\u4e3a\u7a7a\uff0c\u65e0\u6cd5\u6267\u884c\u6539\u5bc6");
+        }
         Map<String, Object> map3 = this.requireHuoyuan(map2.get("hid"));
-        String string2 = OrderValueUtils.joinUrl((String)this.text(map3.get("url")), (String)"/api.php?act=gaimi");
-        LinkedHashMap<String, String> linkedHashMap = new LinkedHashMap<String, String>();
-        linkedHashMap.put("uid", this.text(map3.get("user")));
-        linkedHashMap.put("key", this.text(map3.get("pass")));
-        linkedHashMap.put("oid", this.text(map2.get("yid")));
-        linkedHashMap.put("pwd", string);
-        Map<String, Object> map4 = this.gatewayHttpClient.postForm(string2, linkedHashMap, null);
-        if (!this.isSuccessCode(map4.get("code"))) {
+        String string3 = this.providerType(map3);
+        ArrayList<String> arrayList = new ArrayList<String>();
+        ArrayList<Map<String, Object>> arrayList2 = new ArrayList<Map<String, Object>>();
+        if ("axx".equals(string3) || "aixuexi".equals(string3)) {
+            arrayList.add("/api/update");
+            LinkedHashMap<String, Object> linkedHashMap = new LinkedHashMap<String, Object>();
+            linkedHashMap.put("id", string2);
+            linkedHashMap.put("username", this.text(map2.get("user")));
+            linkedHashMap.put("pass", string);
+            arrayList2.add(linkedHashMap);
+        } else if ("benz".equals(string3)) {
+            arrayList.add("/api.php?act=xgmm");
+            LinkedHashMap<String, Object> linkedHashMap = this.authForm(map3);
+            linkedHashMap.put("oid", string2);
+            linkedHashMap.put("yid", string2);
+            linkedHashMap.put("pwd", string);
+            linkedHashMap.put("newPwd", string);
+            arrayList2.add(linkedHashMap);
+        } else if ("hzw".equals(string3)) {
+            arrayList.add("/api.php?act=gaimi");
+            LinkedHashMap<String, Object> linkedHashMap = this.authForm(map3);
+            linkedHashMap.put("id", string2);
+            linkedHashMap.put("newPwd", string);
+            arrayList2.add(linkedHashMap);
+        } else if ("skyriver".equals(string3) || "tianhe".equals(string3)) {
+            arrayList.add("/api.php?act=xgmm");
+            LinkedHashMap<String, Object> linkedHashMap = this.authForm(map3);
+            linkedHashMap.put("oid", string2);
+            linkedHashMap.put("newpass", string);
+            arrayList2.add(linkedHashMap);
+        } else {
+            arrayList.add("/api.php?act=gaimi");
+            arrayList.add("/api.php?act=xgmm");
+            LinkedHashMap<String, Object> linkedHashMap = this.authForm(map3);
+            linkedHashMap.put("oid", string2);
+            linkedHashMap.put("id", string2);
+            linkedHashMap.put("pwd", string);
+            linkedHashMap.put("newPwd", string);
+            linkedHashMap.put("newpass", string);
+            arrayList2.add(linkedHashMap);
+        }
+        Map<String, Object> map4 = this.postFirstSuccess(map3, arrayList, arrayList2, false);
+        if (!this.isProviderSuccess(map4, false)) {
             return this.fail("\u6539\u5bc6\u5931\u8d25: " + this.defaultMsg(map4, "\u8fdc\u7aef\u5904\u7406\u5931\u8d25"));
         }
         this.jdbc.update("UPDATE qingka_wangke_order SET `pass`=?,uptime=? WHERE oid=?", new Object[]{string, this.nowText(), n2});
@@ -515,28 +659,53 @@ implements DdlbService {
         if (string == null) {
             return this.fail("\u7481\u3220\u5d1f\u7f02\u54c4\u76af\u6d93\u5a43\u7236\u7481\u3220\u5d1f\u9359\u51e4\u7d1d\u93c3\u72b3\u7876\u93cc\u30e8\ue1d7\u93c3\u30e5\u7e54");
         }
-        String string2 = OrderValueUtils.joinUrl((String)this.text(map2.get("url")), (String)"/api.php?act=cha_logwk");
-        LinkedHashMap<String, String> linkedHashMap = new LinkedHashMap<String, String>();
-        linkedHashMap.put("uid", this.text(map2.get("user")));
-        linkedHashMap.put("key", this.text(map2.get("pass")));
-        linkedHashMap.put("oid", string);
-        Map<String, Object> map3 = this.gatewayHttpClient.postForm(string2, linkedHashMap, null);
-        int n3 = this.intValue(map3.get("code"), -1);
-        if (n3 != 0 && !this.isSuccessCode(map3.get("code"))) {
+        String string2 = this.providerType(map2);
+        ArrayList<String> arrayList = new ArrayList<String>();
+        ArrayList<Map<String, Object>> arrayList2 = new ArrayList<Map<String, Object>>();
+        if ("benz".equals(string2)) {
+            arrayList.add("/api.php?act=getOrderLogs");
+            LinkedHashMap<String, Object> linkedHashMap = this.authForm(map2);
+            linkedHashMap.put("oid", string);
+            arrayList2.add(linkedHashMap);
+        } else if ("hzw".equals(string2)) {
+            arrayList.add("/api.php?act=cha_logwk");
+            LinkedHashMap<String, Object> linkedHashMap = this.authForm(map2);
+            linkedHashMap.put("id", string);
+            arrayList2.add(linkedHashMap);
+        } else {
+            arrayList.add("/api.php?act=cha_logwk");
+            LinkedHashMap<String, Object> linkedHashMap = this.authForm(map2);
+            linkedHashMap.put("oid", string);
+            linkedHashMap.put("id", string);
+            arrayList2.add(linkedHashMap);
+        }
+        Map<String, Object> map3 = this.postFirstSuccess(map2, arrayList, arrayList2, true);
+        if (!this.isProviderSuccess(map3, true)) {
             return this.fail(this.defaultMsg(map3, "\u93c6\u509b\u6902\u5a0c\u2103\u6e41\u93c3\u30e5\u7e54"));
         }
         List<Map<String, Object>> list = this.mapList(map3.get("data"));
-        ArrayList<Map<String, Object>> arrayList = new ArrayList<Map<String, Object>>();
+        ArrayList<Map<String, Object>> arrayList3 = new ArrayList<Map<String, Object>>();
         for (Map<String, Object> map4 : list) {
+            String string3 = this.trimToNull(this.text(map4.get("text")));
+            if (string3 == null) {
+                string3 = this.trimToNull(this.text(map4.get("message")));
+            }
+            if (string3 == null) {
+                String string4 = this.trimToNull(this.text(map4.get("status")));
+                String string5 = this.trimToNull(this.text(map4.get("process")));
+                String string6 = this.trimToNull(this.text(map4.get("remarks")));
+                string3 = this.trimToNull(String.join(" ", new String[]{this.firstNonBlank(string4), this.firstNonBlank(string5), this.firstNonBlank(string6)}).trim());
+            }
+            if (string3 == null) continue;
             LinkedHashMap<String, Object> linkedHashMap2 = new LinkedHashMap<String, Object>();
-            linkedHashMap2.put("text", this.decodeText(map4.get("text")));
-            arrayList.add(linkedHashMap2);
+            linkedHashMap2.put("text", this.decodeText(string3));
+            arrayList3.add(linkedHashMap2);
         }
-        this.saveRunLog(n2, map, arrayList);
+        this.saveRunLog(n2, map, arrayList3);
         this.recordAction(n, "查看网课日志", this.orderSummary(n2, map) + " 查看网课日志成功");
         LinkedHashMap<String, Object> linkedHashMap3 = new LinkedHashMap<String, Object>();
         linkedHashMap3.put("code", 0);
-        linkedHashMap3.put("data", arrayList);
+        linkedHashMap3.put("data", arrayList3);
         linkedHashMap3.put("msg", "success");
         return linkedHashMap3;
     }
@@ -595,15 +764,49 @@ implements DdlbService {
         if (string == null) {
             return this.fail("\u7481\u3220\u5d1f\u7f02\u54c4\u76af\u6d93\u5a43\u7236\u7481\u3220\u5d1f\u9359\u51e4\u7d1d\u93c3\u72b3\u7876\u93cc\u30e8\ue1d7\u93c3\u30e5\u7e54");
         }
-        String string2 = OrderValueUtils.joinUrl((String)this.text(map2.get("url")), (String)"/api.php?act=cha_zhs_log");
-        LinkedHashMap<String, String> linkedHashMap = new LinkedHashMap<String, String>();
-        linkedHashMap.put("uid", this.text(map2.get("user")));
-        linkedHashMap.put("key", this.text(map2.get("pass")));
+        String string2 = this.providerType(map2);
+        ArrayList<String> arrayList = new ArrayList<String>();
+        if ("hzw".equals(string2)) {
+            arrayList.add("/api.php?act=cha_log");
+        } else {
+            arrayList.add("/api.php?act=cha_zhs_log");
+            arrayList.add("/api.php?act=cha_log");
+        }
+        LinkedHashMap<String, Object> linkedHashMap = this.authForm(map2);
         linkedHashMap.put("id", string);
-        Map<String, Object> map3 = this.gatewayHttpClient.postForm(string2, linkedHashMap, null);
+        linkedHashMap.put("oid", string);
+        Map<String, Object> map3 = this.postFirstSuccess(map2, arrayList, List.of(linkedHashMap), true);
         if (this.isSuccessCode(map3.get("code")) || this.intValue(map3.get("code"), -1) == 0) {
             this.recordAction(n, "查看智慧树日志", this.orderSummary(n2, map) + " 查看智慧树日志成功");
         }
+        return map3;
+    }
+
+    @Override
+    public Map<String, Object> yjyStudyLog(Integer n, Integer n2) {
+        this.ensureAuthenticated(n);
+        if (n2 == null || n2 <= 0) {
+            return this.fail("oid is required");
+        }
+        Map<String, Object> map = this.requireOrder(n2);
+        this.ensureOwnedOrAdmin(map, n);
+        String string = this.trimToNull(this.text(map.get("yid")));
+        if (string == null) {
+            return this.fail("\u4e0a\u6e38\u8ba2\u5355\u53f7\u4e3a\u7a7a\uff0c\u65e0\u6cd5\u67e5\u8be2\u5b66\u4e60\u8bb0\u5f55");
+        }
+        Map<String, Object> map2 = this.requireHuoyuan(map.get("hid"));
+        String string2 = this.providerType(map2);
+        if (!"hzw".equals(string2)) {
+            return this.fail("\u5f53\u524d\u8d27\u6e90\u6682\u4e0d\u652f\u6301\u6613\u6559\u80b2\u5b66\u4e60\u8bb0\u5f55");
+        }
+        LinkedHashMap<String, Object> linkedHashMap = this.authForm(map2);
+        linkedHashMap.put("id", string);
+        linkedHashMap.put("oid", string);
+        Map<String, Object> map3 = this.postFirstSuccess(map2, List.of("/api.php?act=get_yjy_study_log"), List.of(linkedHashMap), true);
+        if (!this.isProviderSuccess(map3, true)) {
+            return this.fail(this.defaultMsg(map3, "\u67e5\u8be2\u6613\u6559\u80b2\u5b66\u4e60\u8bb0\u5f55\u5931\u8d25"));
+        }
+        this.recordAction(n, "鏌ョ湅鏄撴暀鑲插涔犺褰?", this.orderSummary(n2, map) + " 鏌ョ湅鏄撴暀鑲插涔犺褰曟垚鍔?");
         return map3;
     }
 
@@ -642,30 +845,43 @@ implements DdlbService {
             return this.fail("\u4e0a\u6e38\u8ba2\u5355\u53f7\u4e3a\u7a7a\uff0c\u65e0\u6cd5\u5207\u6362\u9879\u76ee");
         }
         Map<String, Object> map2 = this.requireHuoyuan(map.get("hid"));
-        String string2 = OrderValueUtils.joinUrl((String)this.text(map2.get("url")), (String)"/api.php?act=getname");
-        LinkedHashMap<String, String> linkedHashMap = new LinkedHashMap<String, String>();
-        linkedHashMap.put("uid", this.text(map2.get("user")));
-        linkedHashMap.put("key", this.text(map2.get("pass")));
+        String string2 = this.providerType(map2);
+        ArrayList<Map<String, Object>> arrayList = new ArrayList<Map<String, Object>>();
+        LinkedHashMap<String, Object> linkedHashMap = this.authForm(map2);
         linkedHashMap.put("id", string);
-        Map<String, Object> map3 = this.gatewayHttpClient.postForm(string2, linkedHashMap, null);
+        linkedHashMap.put("oid", string);
+        arrayList.add(linkedHashMap);
+        if ("xuemei".equals(string2)) {
+            LinkedHashMap<String, Object> linkedHashMap2 = this.authForm(map2);
+            linkedHashMap2.put("id", string);
+            linkedHashMap2.put("oid", string);
+            arrayList.add(linkedHashMap2);
+        }
+        Map<String, Object> map3 = this.postFirstSuccess(map2, List.of("/api.php?act=getname"), arrayList, false);
         int n3 = this.intValue(map3.get("code"), -1);
         if (!this.isSuccessCode(map3.get("code")) && n3 != 200) {
             return this.fail(this.defaultMsg(map3, "\u83b7\u53d6\u9879\u76ee\u5217\u8868\u5931\u8d25"));
         }
         Map<String, Object> map4 = this.asMap(map3.get("data"));
         List<Map<String, Object>> list = this.mapList(map4.get("runZoneData"));
-        ArrayList<Map<String, String>> arrayList = new ArrayList<Map<String, String>>();
+        if (list.isEmpty()) {
+            list = this.mapList(map3.get("data"));
+        }
+        if (list.isEmpty()) {
+            list = this.mapList(map3.get("runZoneData"));
+        }
+        ArrayList<Map<String, String>> arrayList2 = new ArrayList<Map<String, String>>();
         for (Map<String, Object> map5 : list) {
             String string3 = this.trimToNull(this.text(map5.get("value")));
             String string4 = this.trimToNull(this.text(map5.get("label")));
             if (string3 == null || string4 == null) continue;
-            LinkedHashMap<String, String> linkedHashMap2 = new LinkedHashMap<String, String>();
-            linkedHashMap2.put("value", string3);
-            linkedHashMap2.put("label", string4);
-            arrayList.add(linkedHashMap2);
+            LinkedHashMap<String, String> linkedHashMap3 = new LinkedHashMap<String, String>();
+            linkedHashMap3.put("value", string3);
+            linkedHashMap3.put("label", string4);
+            arrayList2.add(linkedHashMap3);
         }
         Map<String, Object> map6 = this.ok("success");
-        map6.put("data", arrayList);
+        map6.put("data", arrayList2);
         map6.put("oid", n2);
         return map6;
     }
@@ -687,19 +903,67 @@ implements DdlbService {
             return this.fail("\u4e0a\u6e38\u8ba2\u5355\u53f7\u4e3a\u7a7a\uff0c\u65e0\u6cd5\u5207\u6362\u9879\u76ee");
         }
         Map<String, Object> map2 = this.requireHuoyuan(map.get("hid"));
-        String string3 = OrderValueUtils.joinUrl((String)this.text(map2.get("url")), (String)"/api.php?act=editname");
-        LinkedHashMap<String, String> linkedHashMap3 = new LinkedHashMap<String, String>();
-        linkedHashMap3.put("uid", this.text(map2.get("user")));
-        linkedHashMap3.put("key", this.text(map2.get("pass")));
+        String string3 = this.providerType(map2);
+        ArrayList<Map<String, Object>> arrayList = new ArrayList<Map<String, Object>>();
+        LinkedHashMap<String, Object> linkedHashMap3 = this.authForm(map2);
+        linkedHashMap3.put("id", string2);
         linkedHashMap3.put("oid", string2);
         linkedHashMap3.put("nameid", string);
-        Map<String, Object> map3 = this.gatewayHttpClient.postForm(string3, linkedHashMap3, null);
-        if (!this.isSuccessCode(map3.get("code"))) {
+        arrayList.add(linkedHashMap3);
+        if ("xuemei".equals(string3)) {
+            LinkedHashMap<String, Object> linkedHashMap4 = this.authForm(map2);
+            linkedHashMap4.put("id", string2);
+            linkedHashMap4.put("nameid", string);
+            arrayList.add(linkedHashMap4);
+        }
+        Map<String, Object> map3 = this.postFirstSuccess(map2, List.of("/api.php?act=editname"), arrayList, false);
+        if (!this.isProviderSuccess(map3, false)) {
             return this.fail(this.defaultMsg(map3, "\u5207\u6362\u9879\u76ee\u5931\u8d25"));
         }
         this.jdbc.update("UPDATE qingka_wangke_order SET status='\u5f85\u5904\u7406',uptime=? WHERE oid=?", new Object[]{this.nowText(), n2});
         this.recordAction(n, "切换项目", "订单[" + n2 + "] 切换项目为[" + string + "]");
         return this.ok(this.defaultMsg(map3, "\u5207\u6362\u9879\u76ee\u6210\u529f"));
+    }
+
+    private String providerType(Map<String, Object> map) {
+        return this.text(map.get("pt")).trim().toLowerCase();
+    }
+
+    private LinkedHashMap<String, Object> authForm(Map<String, Object> map) {
+        LinkedHashMap<String, Object> linkedHashMap = new LinkedHashMap<String, Object>();
+        linkedHashMap.put("uid", this.text(map.get("user")));
+        linkedHashMap.put("key", this.text(map.get("pass")));
+        return linkedHashMap;
+    }
+
+    private Map<String, Object> postFirstSuccess(Map<String, Object> map, List<String> list, List<Map<String, Object>> list2, boolean bl) {
+        Map<String, Object> map2 = null;
+        if (list == null || list.isEmpty() || list2 == null || list2.isEmpty()) {
+            return this.fail("provider request not configured");
+        }
+        for (String string : list) {
+            for (Map<String, Object> map3 : list2) {
+                Map<String, Object> map4 = this.postByPath(map, string, map3);
+                if (this.isProviderSuccess(map4, bl)) {
+                    return map4;
+                }
+                if (map2 != null) continue;
+                map2 = map4;
+            }
+        }
+        return map2 == null ? this.fail("upstream request failed") : map2;
+    }
+
+    private Map<String, Object> postByPath(Map<String, Object> map, String string, Map<String, Object> map2) {
+        String string2 = OrderValueUtils.joinUrl((String)this.text(map.get("url")), (String)string);
+        return this.gatewayHttpClient.postForm(string2, map2, null);
+    }
+
+    private boolean isProviderSuccess(Map<String, Object> map, boolean bl) {
+        if (this.isSuccessCode(map.get("code"))) {
+            return true;
+        }
+        return bl && this.intValue(map.get("code"), -1) == 0;
     }
 
     private String buildClassSwitchSelectSql() {

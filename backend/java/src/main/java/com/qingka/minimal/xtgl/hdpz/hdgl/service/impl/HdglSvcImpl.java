@@ -1,6 +1,7 @@
 package com.qingka.minimal.xtgl.hdpz.hdgl.service.impl;
 
 import com.qingka.minimal.common.PageData;
+import com.qingka.minimal.security.AdminRoleSupport;
 import com.qingka.minimal.xtgl.hdpz.hdgl.exception.HdglBizEx;
 import com.qingka.minimal.xtgl.hdpz.hdgl.mapper.HdglMap;
 import com.qingka.minimal.xtgl.hdpz.hdgl.service.HdglSvc;
@@ -17,9 +18,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Service("xtglHdpzHdglSvc")
 public class HdglSvcImpl implements HdglSvc {
   private final HdglMap hdglMap;
+  private final AdminRoleSupport adminRoleSupport;
 
-  public HdglSvcImpl(HdglMap hdglMap) {
+  public HdglSvcImpl(HdglMap hdglMap, AdminRoleSupport adminRoleSupport) {
     this.hdglMap = hdglMap;
+    this.adminRoleSupport = adminRoleSupport;
   }
 
   @Override
@@ -138,7 +141,7 @@ public class HdglSvcImpl implements HdglSvc {
 
   private void ensureAdmin(Integer currentUid) {
     ensureAuthenticated(currentUid);
-    if (!Integer.valueOf(1).equals(currentUid)) {
+    if (!adminRoleSupport.isAdminOrSuper(currentUid)) {
       throw new HdglBizEx(403, "Permission denied");
     }
   }

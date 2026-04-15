@@ -91,6 +91,9 @@ export interface DsrwRzmxDetail {
   cgmxsl: number
   sbmxsl: number
   hzmxsl: number
+  detailPage?: number
+  detailSize?: number
+  detailTotal?: number
   list: DsrwRzmxItem[]
 }
 
@@ -99,6 +102,17 @@ export interface DsrwRzPage {
   page: number
   size: number
   list: DsrwRzItem[]
+}
+
+export interface DsrwLogCleanupResult {
+  executed: boolean
+  skipped: boolean
+  reason: string
+  retentionDays: number
+  batchSize: number
+  rounds: number
+  deletedLogs: number
+  deletedDetails: number
 }
 
 const base = '/api/xtgl/jcpz/dsrw'
@@ -166,6 +180,13 @@ export function runDsrwTask(rwbm: string) {
   })
 }
 
+export function runDsrwLogCleanup() {
+  return request.post<DsrwLogCleanupResult>({
+    url: `${base}/rz/cleanup`,
+    showErrorMessage: false
+  })
+}
+
 export function updateDsrwEnabled(rwbm: string, sfkq: 0 | 1) {
   return request.put<boolean>({
     url: `${base}/pz/${encodeURIComponent(rwbm)}/sfkq`,
@@ -197,10 +218,21 @@ export function fetchDsrwLogPage(params: {
   })
 }
 
-export function fetchDsrwLogDetail(rzid: number, mxzt?: string, showChanged = true) {
+export function fetchDsrwLogDetail(
+  rzid: number,
+  mxzt?: string,
+  showChanged = true,
+  page?: number,
+  size?: number
+) {
   return request.get<DsrwRzmxDetail>({
     url: `${base}/rz/${rzid}/mx`,
-    params: { ...(mxzt ? { mxzt } : {}), showChanged: showChanged ? 1 : 0 },
+    params: {
+      ...(mxzt ? { mxzt } : {}),
+      ...(typeof page === 'number' ? { page } : {}),
+      ...(typeof size === 'number' ? { size } : {}),
+      showChanged: showChanged ? 1 : 0
+    },
     showErrorMessage: false
   })
 }

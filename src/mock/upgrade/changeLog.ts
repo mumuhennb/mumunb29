@@ -9,7 +9,7 @@ interface UpgradeLog {
 
 export const upgradeLogList = ref<UpgradeLog[]>([
   {
-    version: 'v3.0.1',
+    version: 'v1.2.1',
     title: 'bug修复、新增功能',
     date: '2025-11-15',
     detail: [

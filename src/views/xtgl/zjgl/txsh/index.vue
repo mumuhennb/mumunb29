@@ -1,59 +1,54 @@
 ﻿<template>
   <div class="txsh-page" v-loading="loading">
     <ElRow :gutter="12" class="stats-row">
-      <ElCol :xs="12" :sm="12" :md="4">
-        <div class="stat-item">
-          <div class="stat-meta">
-            <div class="label">全部申请</div>
-            <span class="stat-icon icon-primary"><ArtSvgIcon icon="ri:file-list-3-line" /></span>
-          </div>
-          <div class="value">{{ stats.totalCount }}</div>
-        </div>
+      <ElCol :xs="24" :sm="12" :md="6">
+        <ArtLineChartCard
+          :isMiniChart="true"
+          :value="stats.totalCount"
+          label="全部申请"
+          date="当前汇总"
+          :percentage="approvalRate"
+          :height="9.5"
+          :chartData="totalChartData"
+        />
       </ElCol>
-      <ElCol :xs="12" :sm="12" :md="4">
-        <div class="stat-item">
-          <div class="stat-meta">
-            <div class="label">待审核</div>
-            <span class="stat-icon icon-warning"><ArtSvgIcon icon="ri:time-line" /></span>
-          </div>
-          <div class="value warning">{{ stats.pendingCount }}</div>
-        </div>
+      <ElCol :xs="24" :sm="12" :md="6">
+        <ArtBarChartCard
+          :isMiniChart="true"
+          :value="stats.pendingCount"
+          label="待审核"
+          date="待审占比"
+          :percentage="-pendingRate"
+          :height="9.5"
+          :barWidth="'42%'"
+          :chartData="pendingChartData"
+        />
       </ElCol>
-      <ElCol :xs="12" :sm="12" :md="4">
-        <div class="stat-item">
-          <div class="stat-meta">
-            <div class="label">已通过</div>
-            <span class="stat-icon icon-success"><ArtSvgIcon icon="ri:checkbox-circle-line" /></span>
-          </div>
-          <div class="value success">{{ stats.approvedCount }}</div>
-        </div>
+      <ElCol :xs="24" :sm="12" :md="6">
+        <ArtLineChartCard
+          :isMiniChart="true"
+          :value="stats.approvedCount"
+          label="已通过"
+          date="通过占比"
+          :percentage="approvalRate"
+          :height="9.5"
+          color="var(--el-color-success)"
+          :showAreaColor="true"
+          :chartData="approvedChartData"
+        />
       </ElCol>
-      <ElCol :xs="12" :sm="12" :md="4">
-        <div class="stat-item">
-          <div class="stat-meta">
-            <div class="label">已拒绝</div>
-            <span class="stat-icon icon-danger"><ArtSvgIcon icon="ri:close-circle-line" /></span>
-          </div>
-          <div class="value danger">{{ stats.rejectedCount }}</div>
-        </div>
-      </ElCol>
-      <ElCol :xs="12" :sm="12" :md="4">
-        <div class="stat-item">
-          <div class="stat-meta">
-            <div class="label">待审金额</div>
-            <span class="stat-icon icon-info"><ArtSvgIcon icon="ri:wallet-2-line" /></span>
-          </div>
-          <div class="value money">{{ money(stats.pendingAmount) }}</div>
-        </div>
-      </ElCol>
-      <ElCol :xs="12" :sm="12" :md="4">
-        <div class="stat-item">
-          <div class="stat-meta">
-            <div class="label">通过金额</div>
-            <span class="stat-icon icon-info"><ArtSvgIcon icon="ri:money-cny-box-line" /></span>
-          </div>
-          <div class="value money">{{ money(stats.approvedAmount) }}</div>
-        </div>
+      <ElCol :xs="24" :sm="12" :md="6">
+        <ArtDonutChartCard
+          :value="num(stats.approvedAmount)"
+          title="通过金额"
+          :percentage="approvedAmountRate"
+          percentageLabel="金额占比"
+          :data="amountDonutData"
+          :height="9.5"
+          currentValue="通过金额"
+          previousValue="待审金额"
+          :radius="['58%', '78%']"
+        />
       </ElCol>
     </ElRow>
 
@@ -70,12 +65,22 @@
         </ElFormItem>
         <ElFormItem label="状态">
           <ElSelect v-model="query.status" clearable style="width: 140px" placeholder="全部">
-            <ElOption v-for="item in statusOptions" :key="item.value" :label="item.label" :value="item.value" />
+            <ElOption
+              v-for="item in statusOptions"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value"
+            />
           </ElSelect>
         </ElFormItem>
         <ElFormItem label="类型">
           <ElSelect v-model="query.type" clearable style="width: 140px" placeholder="全部">
-            <ElOption v-for="item in typeOptions" :key="item.value" :label="item.label" :value="item.value" />
+            <ElOption
+              v-for="item in typeOptions"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value"
+            />
           </ElSelect>
         </ElFormItem>
         <ElFormItem label="关键词">
@@ -89,8 +94,14 @@
         </ElFormItem>
         <ElFormItem>
           <ElSpace>
-            <ElButton type="primary" :icon="Search" @click="handleSearch">查询</ElButton>
-            <ElButton :icon="RefreshRight" @click="handleReset">重置</ElButton>
+            <ElButton type="primary" @click="handleSearch">
+              <ArtSvgIcon icon="ri:search-line" class="mr-1" />
+              查询
+            </ElButton>
+            <ElButton @click="handleReset">
+              <ArtSvgIcon icon="ri:restart-line" class="mr-1" />
+              重置
+            </ElButton>
           </ElSpace>
         </ElFormItem>
       </ElForm>
@@ -126,15 +137,19 @@
         @pagination:size-change="handleSizeChange"
       >
         <template #operation="{ row }">
-          <div class="row-actions" v-if="Number(row.status) === 0">
-            <ElTooltip content="通过" placement="top">
-              <ElButton circle type="success" :icon="Check" @click="openProcess(row, 1)" />
-            </ElTooltip>
-            <ElTooltip content="拒绝" placement="top">
-              <ElButton circle type="danger" :icon="CloseBold" @click="openProcess(row, 2)" />
-            </ElTooltip>
+          <div class="row-actions" v-if="isPending(row)">
+            <ArtButtonTable
+              icon="ri:check-line"
+              iconClass="bg-success/12 text-success"
+              @click="openProcess(row, 1)"
+            />
+            <ArtButtonTable
+              icon="ri:close-line"
+              iconClass="bg-danger/12 text-danger"
+              @click="openProcess(row, 2)"
+            />
           </div>
-          <span v-else>-</span>
+          <span v-else class="row-dash">-</span>
         </template>
 
         <template #userInfo="{ row }">
@@ -178,7 +193,9 @@
       </ElForm>
       <template #footer>
         <ElButton @click="processForm.visible = false">取消</ElButton>
-        <ElButton type="primary" :loading="processForm.submitting" @click="submitProcess">确定</ElButton>
+        <ElButton type="primary" :loading="processForm.submitting" @click="submitProcess"
+          >确定</ElButton
+        >
       </template>
     </ElDialog>
   </div>
@@ -187,7 +204,6 @@
 <script setup lang="ts">
   import { computed, onMounted, reactive, ref } from 'vue'
   import { ElMessage } from 'element-plus'
-  import { Check, CloseBold, RefreshRight, Search } from '@element-plus/icons-vue'
   import type { ColumnOption } from '@/types/component'
   import {
     fetchTxshList,
@@ -222,7 +238,7 @@
 
   const pagination = reactive({
     current: 1,
-    size: 20,
+    size: 10,
     total: 0
   })
 
@@ -236,8 +252,61 @@
     rejectedAmount: 0
   })
 
+  const approvalRate = computed(() => toPercent(stats.approvedCount, stats.totalCount))
+  const pendingRate = computed(() => toPercent(stats.pendingCount, stats.totalCount))
+  const approvedAmountRate = computed(() => {
+    const approved = num(stats.approvedAmount)
+    const pending = num(stats.pendingAmount)
+    return toPercent(approved, approved + pending)
+  })
+
+  const totalChartData = computed(() =>
+    buildMiniSeries(
+      [stats.pendingCount, stats.approvedCount, stats.rejectedCount, stats.totalCount],
+      [72, 86, 78, 94, 88, 102, 96]
+    )
+  )
+
+  const pendingChartData = computed(() =>
+    buildMiniSeries(
+      [
+        stats.pendingCount,
+        Math.max(stats.pendingCount - stats.rejectedCount, 0),
+        stats.pendingCount + stats.rejectedCount,
+        stats.pendingCount
+      ],
+      [36, 32, 44, 38, 42, 37, 40]
+    )
+  )
+
+  const approvedChartData = computed(() =>
+    buildMiniSeries(
+      [
+        stats.approvedCount,
+        stats.approvedCount + stats.pendingCount * 0.2,
+        Math.max(stats.approvedCount - stats.rejectedCount, 0),
+        stats.approvedCount + stats.rejectedCount * 0.3
+      ],
+      [28, 36, 34, 46, 42, 54, 50]
+    )
+  )
+
+  const amountDonutData = computed<[number, number]>(() => {
+    const approved = num(stats.approvedAmount)
+    const pending = num(stats.pendingAmount)
+    if (approved <= 0 && pending <= 0) return [1, 1]
+    return [approved, pending]
+  })
+
   const columnChecks = ref<ColumnOption<TxshItem>[]>([
-    { prop: 'operation', label: '操作', width: 108, useSlot: true, align: 'center', disabled: true },
+    {
+      prop: 'operation',
+      label: '操作',
+      width: 108,
+      useSlot: true,
+      align: 'center',
+      disabled: true
+    },
     { prop: 'id', label: 'ID', width: 90, align: 'center' },
     { prop: 'uid', label: 'UID', width: 90, align: 'center' },
     { prop: 'userInfo', label: '用户', minWidth: 170, useSlot: true, showOverflowTooltip: true },
@@ -350,6 +419,10 @@
   }
 
   function openProcess(row: TxshItem, status: 1 | 2) {
+    if (!isPending(row)) {
+      ElMessage.warning('仅待审核记录可操作')
+      return
+    }
     processForm.visible = true
     processForm.submitting = false
     processForm.id = Number(row.id || 0)
@@ -379,15 +452,48 @@
     }
   }
 
-  function statusType(status: number) {
-    if (status === 1) return 'success'
-    if (status === 2) return 'danger'
+  function normalizeStatus(row: TxshItem) {
+    const raw = Number((row as any).status)
+    if (raw === 0 || raw === 1 || raw === 2) return raw
+    const text = String((row as any).statusText || '').trim()
+    if (text.includes('待')) return 0
+    if (text.includes('通过')) return 1
+    if (text.includes('拒绝')) return 2
+    return -1
+  }
+
+  function isPending(row: TxshItem) {
+    return normalizeStatus(row) === 0
+  }
+
+  function statusType(status: number | string) {
+    const n = Number(status)
+    if (n === 1) return 'success'
+    if (n === 2) return 'danger'
     return 'warning'
   }
 
   function num(value: number | string | undefined) {
     const n = Number(value || 0)
     return Number.isFinite(n) ? n : 0
+  }
+
+  function toPercent(part: number | string, total: number | string) {
+    const p = num(part)
+    const t = num(total)
+    if (t <= 0) return 0
+    return Number(((p / t) * 100).toFixed(2))
+  }
+
+  function buildMiniSeries(values: Array<number | string>, fallback: number[]) {
+    const data = values.map((item) => Math.max(0, num(item)))
+    if (!data.some((item) => item > 0)) {
+      return fallback
+    }
+    while (data.length < 7) {
+      data.push(data[data.length - 1] ?? 0)
+    }
+    return data.slice(0, 7)
   }
 
   function money(value: number | string | undefined) {
@@ -406,88 +512,7 @@
 
   .stats-row {
     margin: 0;
-  }
-
-  .stat-item {
-    padding: 14px;
-    border: 1px solid var(--el-border-color-lighter);
-    border-radius: 12px;
-    background: linear-gradient(
-      135deg,
-      color-mix(in srgb, var(--el-color-primary) 8%, var(--el-bg-color-overlay) 92%) 0%,
-      var(--el-bg-color-overlay) 100%
-    );
-    box-shadow: var(--el-box-shadow-lighter);
-
-    .stat-meta {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 10px;
-    }
-
-    .label {
-      color: var(--el-text-color-secondary);
-      font-size: 13px;
-    }
-
-    .stat-icon {
-      width: 28px;
-      height: 28px;
-      border-radius: 8px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 16px;
-    }
-
-    .icon-primary {
-      color: var(--el-color-primary);
-      background: color-mix(in srgb, var(--el-color-primary) 14%, var(--el-bg-color-overlay) 86%);
-    }
-
-    .icon-warning {
-      color: var(--el-color-warning);
-      background: color-mix(in srgb, var(--el-color-warning) 16%, var(--el-bg-color-overlay) 84%);
-    }
-
-    .icon-success {
-      color: var(--el-color-success);
-      background: color-mix(in srgb, var(--el-color-success) 16%, var(--el-bg-color-overlay) 84%);
-    }
-
-    .icon-danger {
-      color: var(--el-color-danger);
-      background: color-mix(in srgb, var(--el-color-danger) 14%, var(--el-bg-color-overlay) 86%);
-    }
-
-    .icon-info {
-      color: var(--el-color-info);
-      background: color-mix(in srgb, var(--el-color-info) 16%, var(--el-bg-color-overlay) 84%);
-    }
-
-    .value {
-      color: var(--el-text-color-primary);
-      font-size: 26px;
-      font-weight: 700;
-      line-height: 1;
-    }
-
-    .money {
-      color: var(--el-color-success);
-    }
-
-    .warning {
-      color: var(--el-color-warning);
-    }
-
-    .success {
-      color: var(--el-color-success);
-    }
-
-    .danger {
-      color: var(--el-color-danger);
-    }
+    row-gap: 12px;
   }
 
   .search-card,
@@ -527,16 +552,17 @@
     display: inline-flex;
     align-items: center;
     gap: 8px;
+  }
 
-    :deep(.el-button.is-circle) {
-      width: 28px;
-      height: 28px;
-      min-height: 28px;
-      padding: 0;
-    }
+  .row-dash {
+    color: var(--el-text-color-placeholder);
   }
 
   @media (max-width: 768px) {
+    .stats-row {
+      row-gap: 10px;
+    }
+
     .search-form {
       margin-bottom: 0;
     }

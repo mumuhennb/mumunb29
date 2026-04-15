@@ -23,6 +23,8 @@ public interface DsrwSvc {
 
   boolean runTask(Integer uid, String rwbm);
 
+  Map<String, Object> runLogCleanup(Integer uid);
+
   Map<String, Object> getDlzt(Integer uid);
 
   PageData<Map<String, Object>> pageRwRz(
@@ -36,5 +38,12 @@ public interface DsrwSvc {
     String jssj
   );
 
-  Map<String, Object> getRwRzmx(Integer uid, Long rzid, String mxzt, Integer showChanged);
+  Map<String, Object> getRwRzmx(
+    Integer uid,
+    Long rzid,
+    String mxzt,
+    Integer showChanged,
+    Integer page,
+    Integer size
+  );
 }

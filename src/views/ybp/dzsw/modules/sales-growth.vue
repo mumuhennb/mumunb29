@@ -10,7 +10,7 @@
             :class="isPositive ? 'text-success' : 'text-danger'"
           />
         </h4>
-        <p>增长</p>
+        <p>本周扣费增长</p>
       </div>
     </div>
 

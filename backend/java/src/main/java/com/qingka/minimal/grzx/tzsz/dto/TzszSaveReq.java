@@ -1,13 +1,10 @@
 package com.qingka.minimal.grzx.tzsz.dto;
 
-import java.math.BigDecimal;
 import java.util.Map;
 
 public class TzszSaveReq {
   private Map<String, Integer> channels;
-  private Map<String, Integer> events;
   private QuietHours quietHours;
-  private Thresholds thresholds;
   private Creds creds;
 
   public Map<String, Integer> getChannels() {
@@ -18,28 +15,12 @@ public class TzszSaveReq {
     this.channels = channels;
   }
 
-  public Map<String, Integer> getEvents() {
-    return events;
-  }
-
-  public void setEvents(Map<String, Integer> events) {
-    this.events = events;
-  }
-
   public QuietHours getQuietHours() {
     return quietHours;
   }
 
   public void setQuietHours(QuietHours quietHours) {
     this.quietHours = quietHours;
-  }
-
-  public Thresholds getThresholds() {
-    return thresholds;
-  }
-
-  public void setThresholds(Thresholds thresholds) {
-    this.thresholds = thresholds;
   }
 
   public Creds getCreds() {
@@ -68,36 +49,6 @@ public class TzszSaveReq {
 
     public void setEnd(String end) {
       this.end = end;
-    }
-  }
-
-  public static class Thresholds {
-    private BigDecimal yeyzsz;
-    private BigDecimal apiyeyzsz;
-    private BigDecimal hyyeyzsz;
-
-    public BigDecimal getYeyzsz() {
-      return yeyzsz;
-    }
-
-    public void setYeyzsz(BigDecimal yeyzsz) {
-      this.yeyzsz = yeyzsz;
-    }
-
-    public BigDecimal getApiyeyzsz() {
-      return apiyeyzsz;
-    }
-
-    public void setApiyeyzsz(BigDecimal apiyeyzsz) {
-      this.apiyeyzsz = apiyeyzsz;
-    }
-
-    public BigDecimal getHyyeyzsz() {
-      return hyyeyzsz;
-    }
-
-    public void setHyyeyzsz(BigDecimal hyyeyzsz) {
-      this.hyyeyzsz = hyyeyzsz;
     }
   }
 

@@ -14,7 +14,7 @@
         <div v-for="(it, idx) in show" :key="`${it.uid}-${idx}`" class="ph-row">
           <div class="ph-index">{{ idx + 1 }}</div>
           <ElAvatar class="ph-avatar" :size="28" :src="avt(it.qq)">
-            <span>{{ ttx(it.name) }}</span>
+            <span>{{ ttx(dname(it)) }}</span>
           </ElAvatar>
           <div class="ph-main">
             <div class="ph-name" :title="dname(it)">{{ dname(it) }}</div>
@@ -28,70 +28,70 @@
 </template>
 
 <script setup lang="ts">
-  import type { TopRow } from '@/api/ybp/gztapi'
+import type { TopRow } from '@/api/ybp/gztapi'
 
-  const props = defineProps<{ list?: TopRow[] }>()
-  const show = computed(() => props.list ?? [])
+const props = defineProps<{ list?: TopRow[] }>()
+const show = computed(() => props.list ?? [])
 
-  const dname = (it: TopRow) => it.name || it.qq || '匿名用户'
-  const ttx = (name: string) => (name || '匿').slice(0, 1)
-  const avt = (qq: string) => {
-    const val = String(qq || '').trim()
-    if (!/^\d{5,12}$/.test(val)) return ''
-    return `https://q2.qlogo.cn/headimg_dl?dst_uin=${val}&spec=100`
-  }
+const dname = (it: TopRow) => it.name || '匿名用户'
+const ttx = (name: string) => (name || '匿').slice(0, 1)
+const avt = (qq: string) => {
+  const val = String(qq || '').trim()
+  if (!/^\d{5,12}$/.test(val)) return ''
+  return `https://q2.qlogo.cn/headimg_dl?dst_uin=${val}&spec=100`
+}
 </script>
 
 <style lang="scss" scoped>
-  .ph-row {
-    display: flex;
-    padding: 10px 0;
-    gap: 10px;
-    align-items: center;
-    border-bottom: 1px solid var(--art-border-dashed-color);
-  }
+.ph-row {
+  display: flex;
+  padding: 10px 0;
+  gap: 10px;
+  align-items: center;
+  border-bottom: 1px solid var(--art-border-dashed-color);
+}
 
-  .ph-row:last-child {
-    border-bottom: 0;
-  }
+.ph-row:last-child {
+  border-bottom: 0;
+}
 
-  .ph-index {
-    width: 26px;
-    color: var(--art-text-gray-900);
-    text-align: center;
-    font-weight: 700;
-    flex-shrink: 0;
-  }
+.ph-index {
+  width: 26px;
+  color: var(--art-text-gray-900);
+  text-align: center;
+  font-weight: 700;
+  flex-shrink: 0;
+}
 
-  .ph-avatar {
-    flex-shrink: 0;
-  }
+.ph-avatar {
+  flex-shrink: 0;
+}
 
-  .ph-main {
-    overflow: hidden;
-    min-width: 0;
-    flex: 1;
-  }
+.ph-main {
+  overflow: hidden;
+  min-width: 0;
+  flex: 1;
+}
 
-  .ph-name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 14px;
-    font-weight: 600;
-  }
+.ph-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+}
 
-  .ph-uid {
-    margin-top: 2px;
-    color: var(--art-gray-600);
-    font-size: 12px;
-  }
+.ph-uid {
+  margin-top: 2px;
+  color: var(--art-gray-600);
+  font-size: 12px;
+}
 
-  .ph-count {
-    width: 52px;
-    color: var(--el-color-primary);
-    text-align: right;
-    font-weight: 700;
-    flex-shrink: 0;
-  }
+.ph-count {
+  width: 52px;
+  color: var(--el-color-primary);
+  text-align: right;
+  font-weight: 700;
+  flex-shrink: 0;
+}
 </style>

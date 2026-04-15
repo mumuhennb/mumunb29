@@ -7,6 +7,8 @@ import com.qingka.minimal.ybp.ssgg.mapper.SsggMap;
 import com.qingka.minimal.ybp.ssgg.service.SsggSvc;
 import com.qingka.minimal.ybp.ssgg.vo.PgVo;
 import com.qingka.minimal.ybp.ssgg.vo.SgVo;
+import com.qingka.minimal.security.AdminRoleSupport;
+import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -24,6 +26,8 @@ public class SsggSvcImpl implements SsggSvc {
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private final SsggMap ssggMap;
+    @Resource
+    private AdminRoleSupport adminRoleSupport;
 
     public SsggSvcImpl(SsggMap ssggMap) {
         this.ssggMap = ssggMap;
@@ -155,7 +159,8 @@ public class SsggSvcImpl implements SsggSvc {
         }
 
         row.setUptime(now());
-        return ssggMap.updateById(row) > 0;
+        boolean updated = ssggMap.updateById(row) > 0;
+        return updated;
     }
 
     @Override
@@ -226,7 +231,7 @@ public class SsggSvcImpl implements SsggSvc {
 
     private void ensureAdmin(Integer uid) {
         ensureAuthenticated(uid);
-        if (!Integer.valueOf(1).equals(uid)) {
+        if (!adminRoleSupport.isAdminOrSuper(uid)) {
             throw new RuntimeException("No permission");
         }
     }
@@ -327,3 +332,4 @@ public class SsggSvcImpl implements SsggSvc {
         return val;
     }
 }
+

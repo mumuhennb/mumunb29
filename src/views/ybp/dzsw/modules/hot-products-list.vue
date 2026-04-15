@@ -2,8 +2,8 @@
   <div class="art-card p-5 h-[27.8rem] mb-5 overflow-hidden max-sm:mb-4">
     <div class="art-card-header">
       <div class="title">
-        <h4>热销产品</h4>
-        <p>本月销售情况</p>
+        <h4>课程表现</h4>
+        <p>近30天订单与完成率</p>
       </div>
     </div>
 
@@ -23,27 +23,30 @@
                 <div class="flex flex-col ml-3">
                   <div class="font-medium">{{ scope.row.name }}</div>
                   <div class="text-xs text-slate-500">{{ scope.row.category }}</div>
+                  <div class="text-xs text-slate-500">
+                    已完成 {{ scope.row.completed }} · 进行中 {{ scope.row.processing }}
+                  </div>
                 </div>
               </div>
             </template>
           </ElTableColumn>
-          <ElTableColumn label="价格" prop="price">
+          <ElTableColumn label="均价" prop="price">
             <template #default="scope">
               <span class="font-semibold">¥{{ scope.row.price.toLocaleString() }}</span>
             </template>
           </ElTableColumn>
-          <ElTableColumn label="库存" prop="stock">
+          <ElTableColumn label="完成率" prop="stock">
             <template #default="scope">
               <div
                 class="inline-block px-2 py-1 text-xs font-medium rounded"
-                :class="getStockClass(scope.row.stock)"
+                :class="getCompletionClass(scope.row.stock)"
               >
-                {{ getStockStatus(scope.row.stock) }}
+                {{ scope.row.stock }}%
               </div>
             </template>
           </ElTableColumn>
-          <ElTableColumn label="销量" prop="sales" />
-          <ElTableColumn label="销售趋势" width="240">
+          <ElTableColumn label="订单量" prop="sales" />
+          <ElTableColumn label="热度" width="240">
             <template #default="scope">
               <ElProgress :percentage="scope.row.pro" :color="scope.row.color" :stroke-width="4" />
             </template>
@@ -68,6 +71,8 @@
     price: number
     stock: number
     sales: number
+    completed: number
+    processing: number
     percentage: number
     pro: number
     color: string
@@ -79,9 +84,9 @@
   }
 
   const ANIMATION_DELAY = 100
-  const STOCK_THRESHOLD = {
-    LOW: 20,
-    MEDIUM: 50
+  const COMPLETION_THRESHOLD = {
+    LOW: 40,
+    MEDIUM: 70
   } as const
   const productImages = [product1, product2, product3, product4, product5, product6]
   const props = defineProps<Props>()
@@ -94,6 +99,8 @@
       price: item.price,
       stock: item.stock,
       sales: item.sales,
+      completed: Number(item.completed || 0),
+      processing: Number(item.processing || 0),
       percentage: item.percentage,
       pro: 0,
       color: item.color,
@@ -114,17 +121,9 @@
     addAnimation()
   }
 
-  const getStockStatus = (stock: number): string => {
-    if (stock === 0) return '缺货'
-    if (stock < STOCK_THRESHOLD.LOW) return '低库存'
-    if (stock < STOCK_THRESHOLD.MEDIUM) return '适中'
-    return '充足'
-  }
-
-  const getStockClass = (stock: number): string => {
-    if (stock === 0) return 'text-danger bg-danger/12'
-    if (stock < STOCK_THRESHOLD.LOW) return 'text-warning bg-warning/12'
-    if (stock < STOCK_THRESHOLD.MEDIUM) return 'text-info bg-info/12'
+  const getCompletionClass = (rate: number): string => {
+    if (rate < COMPLETION_THRESHOLD.LOW) return 'text-danger bg-danger/12'
+    if (rate < COMPLETION_THRESHOLD.MEDIUM) return 'text-warning bg-warning/12'
     return 'text-success bg-success/12'
   }
 

@@ -101,7 +101,7 @@
       apiFn: fetchGetRoleList,
       apiParams: {
         current: 1,
-        size: 20
+        size: 10
       },
       // 排除 apiParams 中的 daterange
       excludeParams: ['daterange'],

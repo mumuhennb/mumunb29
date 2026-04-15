@@ -11,12 +11,17 @@ public class BushuaGatewaySupport {
   private static final Set<String> SUPPORTED = Set.of(
     "29",
     "xuemei",
+    "axx",
+    "aixuexi",
     "tom",
     "cy",
     "benz",
     "liunian",
     "yqsl",
     "xg",
+    "hzw",
+    "skyriver",
+    "tianhe",
     "yl",
     "29oid"
   );
@@ -36,8 +41,9 @@ public class BushuaGatewaySupport {
                                      Map<String, Object> localOrder) {
     String pt = LegacyGatewaySupportUtils.pt(providerType);
     return switch (pt) {
-      case "29", "xuemei", "tom", "cy", "benz", "liunian", "yqsl", "xg", "29oid" ->
+      case "29", "xuemei", "tom", "cy", "benz", "liunian", "yqsl", "xg", "29oid", "hzw", "skyriver", "tianhe" ->
         plainBudan(huoyuan, localOrder);
+      case "axx", "aixuexi" -> axxBudan(huoyuan, localOrder);
       case "yl" -> yl(huoyuan, localOrder);
       default -> null;
     };
@@ -67,5 +73,17 @@ public class BushuaGatewaySupport {
     Map<String, String> headers = new LinkedHashMap<>();
     headers.put("token", LegacyGatewaySupportUtils.text(huoyuan.get("token")));
     return httpClient.postForm(url, form, headers);
+  }
+
+  private Map<String, Object> axxBudan(Map<String, Object> huoyuan, Map<String, Object> localOrder) {
+    String yid = LegacyGatewaySupportUtils.trimToNull(localOrder.get("yid"));
+    if (yid == null) {
+      return LegacyGatewaySupportUtils.fail("褰撳墠璁㈠崟缂哄皯涓婃父璁㈠崟鍙凤紝鏃犳硶琛ュ埛");
+    }
+    String url = LegacyGatewaySupportUtils.buildUrl(huoyuan.get("url"), "/api/reset");
+    Map<String, Object> form = new LinkedHashMap<>();
+    form.put("id", yid);
+    form.put("username", LegacyGatewaySupportUtils.text(localOrder.get("user")));
+    return httpClient.postForm(url, form, null);
   }
 }

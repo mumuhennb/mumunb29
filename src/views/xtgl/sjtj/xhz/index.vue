@@ -387,7 +387,7 @@
       return '未登录或登录已过期，请重新登录'
     }
     if (error.code === 403) {
-      return '仅超级管理员（UID=1）可访问该页面'
+      return '仅超级管理员（R_SUPER）可访问该页面'
     }
     if (error.code === 404) {
       return '接口不存在，请确认后端已部署 xtgl/sjtj/xhz 模块'

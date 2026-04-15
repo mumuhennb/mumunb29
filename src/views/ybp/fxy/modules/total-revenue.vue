@@ -1,8 +1,8 @@
-﻿<template>
-  <div class="art-card h-100 p-5 mb-5 max-sm:mb-4">
+<template>
+  <div class="art-card h-100 p-5 mb-5 max-sm:mb-4" v-loading="loading">
     <div class="art-card-header">
       <div class="title">
-        <h4>本月订单/代理</h4>
+        <h4>本周订单与代理</h4>
       </div>
     </div>
     <ArtBarChart
@@ -11,50 +11,51 @@
       :xAxisData="xAxisData"
       :showLegend="true"
       :showAxisLine="false"
-      barWidth="40%"
-      :loading="loading"
+      barWidth="18%"
     />
   </div>
 </template>
 
 <script setup lang="ts">
-  import type { FxyAnalysisMonthLine } from '@/api/ybp/fxyapi'
+  import type { FxyAnalysisWeekSummary } from '@/api/ybp/fxyapi'
   import type { BarDataItem } from '@/types/component/chart'
 
   interface Props {
-    monthLine: FxyAnalysisMonthLine
+    weekSummary: FxyAnalysisWeekSummary
     loading?: boolean
   }
 
   const props = withDefaults(defineProps<Props>(), {
     loading: false,
-    monthLine: () => ({
+    weekSummary: () => ({
       days: [],
       orders: [],
-      agents: []
+      invites: [],
+      fees: []
     })
   })
 
   const loading = computed(() => props.loading)
 
-  const sliceFrom = computed(() => {
-    const total = props.monthLine?.days?.length || 0
-    return total > 14 ? total - 14 : 0
+  const xAxisData = computed(() => {
+    const days = Array.isArray(props.weekSummary.days) ? props.weekSummary.days : []
+    return days.length ? days : ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
   })
 
-  const xAxisData = computed(() => (props.monthLine.days || []).slice(sliceFrom.value))
-
   const revenueData = computed<BarDataItem[]>(() => {
-    const orders = (props.monthLine.orders || []).slice(sliceFrom.value).map((v) => Number(v || 0))
-    const agents = (props.monthLine.agents || []).slice(sliceFrom.value).map((v) => Number(v || 0))
+    const len = xAxisData.value.length
+    const orders = Array.isArray(props.weekSummary.orders) ? [...props.weekSummary.orders] : []
+    const invites = Array.isArray(props.weekSummary.invites) ? [...props.weekSummary.invites] : []
+    while (orders.length < len) orders.push(0)
+    while (invites.length < len) invites.push(0)
     return [
       {
-        name: '订单',
+        name: '订单量',
         data: orders
       },
       {
-        name: '代理新增',
-        data: agents
+        name: '新增代理',
+        data: invites
       }
     ]
   })

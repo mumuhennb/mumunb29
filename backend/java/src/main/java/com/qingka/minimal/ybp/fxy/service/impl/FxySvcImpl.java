@@ -34,7 +34,7 @@ public class FxySvcImpl implements FxySvc {
     public Map<String, Object> analysis(Integer uid) {
         mustUid(uid);
 
-        boolean admin = isAdmin(uid);
+        boolean admin = fxyMap.isManager(uid);
         List<Integer> scopedUids = admin ? List.of() : resolveScopedUids(uid);
         if (!admin && scopedUids.isEmpty()) {
             scopedUids = List.of(uid);
@@ -43,29 +43,41 @@ public class FxySvcImpl implements FxySvc {
         LocalDate today = LocalDate.now();
         String todayStart = dt(today.atStartOfDay());
         String nextDayStart = dt(today.plusDays(1).atStartOfDay());
+        String yesterdayStart = dt(today.minusDays(1).atStartOfDay());
         String weekStart = dt(today.with(DayOfWeek.MONDAY).atStartOfDay());
         String nextWeekStart = dt(today.with(DayOfWeek.MONDAY).plusWeeks(1).atStartOfDay());
         String monthStart = dt(today.withDayOfMonth(1).atStartOfDay());
         String nextMonthStart = dt(today.withDayOfMonth(1).plusMonths(1).atStartOfDay());
+        String lastMonthStart = dt(today.withDayOfMonth(1).minusMonths(1).atStartOfDay());
         String days30Start = dt(today.minusDays(30).atStartOfDay());
+        String nextYearStart = dt(today.withDayOfYear(1).plusYears(1).atStartOfDay());
 
-        Map<String, Object> todayCardsRow = fxyMap.selectTodayCards(scopedUids, todayStart, nextDayStart);
+        Map<String, Object> todayCardsRow = fxyMap.selectTodayCards(scopedUids, todayStart, nextDayStart, yesterdayStart);
         Map<String, Object> orderCardsRow = fxyMap.selectOrderCards(
                 scopedUids,
                 todayStart,
                 nextDayStart,
+                yesterdayStart,
                 weekStart,
                 nextWeekStart,
                 monthStart,
-                nextMonthStart
+                nextMonthStart,
+                lastMonthStart
         );
 
         Map<String, Object> cards = new LinkedHashMap<>();
+        cards.put("today_orders", toInt(orderCardsRow.get("today_orders")));
+        cards.put("yesterday_orders", toInt(orderCardsRow.get("yesterday_orders")));
         cards.put("today_check", toInt(todayCardsRow.get("today_check")));
+        cards.put("yesterday_check", toInt(todayCardsRow.get("yesterday_check")));
         cards.put("today_addtask", toInt(todayCardsRow.get("today_addtask")));
+        cards.put("yesterday_addtask", toInt(todayCardsRow.get("yesterday_addtask")));
+        cards.put("today_invite", toInt(todayCardsRow.get("today_invite")));
+        cards.put("yesterday_invite", toInt(todayCardsRow.get("yesterday_invite")));
         cards.put("week_orders", toInt(orderCardsRow.get("week_orders")));
         cards.put("month_orders", toInt(orderCardsRow.get("month_orders")));
         cards.put("today_fee", round2(toDouble(orderCardsRow.get("today_fee"))));
+        cards.put("yesterday_fee", round2(toDouble(orderCardsRow.get("yesterday_fee"))));
         cards.put("total_fee", round2(toDouble(orderCardsRow.get("total_fee"))));
 
         int orderTotal = toInt(orderCardsRow.get("total"));
@@ -91,6 +103,54 @@ public class FxySvcImpl implements FxySvc {
         Map<String, Object> weekLogs = new LinkedHashMap<>();
         weekLogs.put("ck", weekCk);
         weekLogs.put("add", weekAdd);
+
+        List<Integer> weekOrders = initZeroList(7);
+        List<Double> weekFees = initZeroDoubleList(7);
+        for (Map<String, Object> row : fxyMap.selectWeekOrderSeries(scopedUids, weekStart, nextWeekStart)) {
+            int idx = toInt(row.get("wd"));
+            if (idx < 0 || idx >= 7) {
+                continue;
+            }
+            weekOrders.set(idx, toInt(row.get("order_count")));
+            weekFees.set(idx, round2(toDouble(row.get("fee"))));
+        }
+
+        List<Integer> weekInvites = initZeroList(7);
+        for (Map<String, Object> row : fxyMap.selectWeekInviteSeries(scopedUids, weekStart, nextWeekStart)) {
+            int idx = toInt(row.get("wd"));
+            if (idx < 0 || idx >= 7) {
+                continue;
+            }
+            weekInvites.set(idx, toInt(row.get("c")));
+        }
+
+        List<Double> weekCompletionRate = initZeroDoubleList(7);
+        List<Double> weekFailureRate = initZeroDoubleList(7);
+        for (Map<String, Object> row : fxyMap.selectWeekOrderQuality(scopedUids, weekStart, nextWeekStart)) {
+            int idx = toInt(row.get("wd"));
+            if (idx < 0 || idx >= 7) {
+                continue;
+            }
+            int total = toInt(row.get("total_count"));
+            int completed = toInt(row.get("completed_count"));
+            int failed = toInt(row.get("failed_count"));
+            double completionRate = total > 0 ? round2((double) completed / total * 100D) : 0D;
+            double failureRate = total > 0 ? round2((double) failed / total * 100D) : 0D;
+            weekCompletionRate.set(idx, completionRate);
+            weekFailureRate.set(idx, failureRate);
+        }
+
+        List<String> weekDays = List.of("周一", "周二", "周三", "周四", "周五", "周六", "周日");
+        Map<String, Object> weekSummary = new LinkedHashMap<>();
+        weekSummary.put("days", weekDays);
+        weekSummary.put("orders", weekOrders);
+        weekSummary.put("invites", weekInvites);
+        weekSummary.put("fees", weekFees);
+
+        Map<String, Object> weekQuality = new LinkedHashMap<>();
+        weekQuality.put("days", weekDays);
+        weekQuality.put("completion_rate", weekCompletionRate);
+        weekQuality.put("failure_rate", weekFailureRate);
 
         int daysInMonth = today.lengthOfMonth();
         List<String> monthDays = new ArrayList<>(daysInMonth);
@@ -118,6 +178,38 @@ public class FxySvcImpl implements FxySvc {
         monthLine.put("days", monthDays);
         monthLine.put("orders", monthOrders);
         monthLine.put("agents", monthAgents);
+
+        List<String> monthTrendAxis = new ArrayList<>();
+        List<Integer> monthTrendOrders = new ArrayList<>();
+        List<Integer> monthTrendInvites = new ArrayList<>();
+        for (int i = 11; i >= 0; i -= 1) {
+            LocalDate monthDate = today.minusMonths(i).withDayOfMonth(1);
+            String start = dt(monthDate.atStartOfDay());
+            String end = dt(monthDate.plusMonths(1).atStartOfDay());
+            monthTrendAxis.add(monthDate.getMonthValue() + "月");
+            monthTrendOrders.add(fxyMap.countOrdersInRange(scopedUids, start, end));
+            monthTrendInvites.add(fxyMap.countInviteInRange(scopedUids, start, end));
+        }
+        Map<String, Object> monthTrend = new LinkedHashMap<>();
+        monthTrend.put("months", monthTrendAxis);
+        monthTrend.put("orders", monthTrendOrders);
+        monthTrend.put("invites", monthTrendInvites);
+
+        int monthOrdersCount = toInt(orderCardsRow.get("month_orders"));
+        int monthCompletedCount = toInt(orderCardsRow.get("month_completed"));
+        int lastMonthOrdersCount = toInt(orderCardsRow.get("last_month_orders"));
+        int lastMonthCompletedCount = toInt(orderCardsRow.get("last_month_completed"));
+        double monthCompletionRate = monthOrdersCount > 0
+                ? round2((double) monthCompletedCount / monthOrdersCount * 100D)
+                : 0D;
+        double lastMonthCompletionRate = lastMonthOrdersCount > 0
+                ? round2((double) lastMonthCompletedCount / lastMonthOrdersCount * 100D)
+                : 0D;
+        Map<String, Object> monthCompare = new LinkedHashMap<>();
+        monthCompare.put("month_orders", monthOrdersCount);
+        monthCompare.put("last_month_orders", lastMonthOrdersCount);
+        monthCompare.put("month_completion_rate", monthCompletionRate);
+        monthCompare.put("last_month_completion_rate", lastMonthCompletionRate);
 
         List<Map<String, Object>> hotOrders = new ArrayList<>();
         for (Map<String, Object> row : fxyMap.selectHotOrders(scopedUids, days30Start, 30)) {
@@ -168,12 +260,21 @@ public class FxySvcImpl implements FxySvc {
         meta.put("hot_range", "last_30_days");
         meta.put("geo_range", "last_30_days");
         meta.put("cache_ttl", ANALYSIS_CACHE_TTL);
+        meta.put("invite_log_types", List.of("邀请注册", "邀请码注册商户"));
+        meta.put("invite_log_owner", "邀请码所属用户(uid)");
+        meta.put("scope", admin ? "all" : "self_with_children");
+        meta.put("year_start", today.withDayOfYear(1).toString());
+        meta.put("year_end", LocalDateTime.parse(nextYearStart, DT).toLocalDate().minusDays(1).toString());
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("cards", cards);
         out.put("order_pie", orderPie);
         out.put("week_logs", weekLogs);
+        out.put("week_summary", weekSummary);
+        out.put("week_quality", weekQuality);
         out.put("month_line", monthLine);
+        out.put("month_trend", monthTrend);
+        out.put("month_compare", monthCompare);
         out.put("hot_orders", hotOrders);
         out.put("geo", geo);
         out.put("meta", meta);
@@ -216,6 +317,14 @@ public class FxySvcImpl implements FxySvc {
         return out;
     }
 
+    private List<Double> initZeroDoubleList(int size) {
+        List<Double> out = new ArrayList<>(Math.max(size, 0));
+        for (int i = 0; i < size; i += 1) {
+            out.add(0D);
+        }
+        return out;
+    }
+
     private String normalizeProvince(String city) {
         String value = toStr(city);
         if (value.isBlank() || "内网".equals(value)) {
@@ -253,10 +362,6 @@ public class FxySvcImpl implements FxySvc {
         if (uid == null || uid <= 0) {
             throw new RuntimeException("未登录");
         }
-    }
-
-    private boolean isAdmin(Integer uid) {
-        return uid != null && uid == 1;
     }
 
     private String dt(LocalDateTime time) {

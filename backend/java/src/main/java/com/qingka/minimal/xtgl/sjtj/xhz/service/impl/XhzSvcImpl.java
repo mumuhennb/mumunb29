@@ -19,7 +19,6 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -97,23 +96,49 @@ public class XhzSvcImpl implements XhzSvc {
     if (currentUserId == null || currentUserId <= 0) {
       throw new XhzBizEx(401, "Unauthorized");
     }
-    if (!Objects.equals(currentUserId, 1)) {
+    if (!hasSuperRole(currentUserId)) {
       throw new XhzBizEx(403, "No permission");
     }
   }
 
+  private boolean hasSuperRole(Integer currentUserId) {
+    String sql = """
+      SELECT COUNT(1)
+      FROM qingka_wangke_user_role ur
+      JOIN qingka_wangke_role r ON r.id = ur.role_id
+      WHERE ur.uid = ?
+        AND r.status = 1
+        AND r.enabled = 1
+        AND UPPER(TRIM(IFNULL(r.role_key, ''))) IN ('R_SUPER', 'SUPER')
+      """;
+    Integer total = jdbcTemplate.queryForObject(sql, Integer.class, currentUserId);
+    return total != null && total > 0;
+  }
+
+  private String notSuperUserSql(String uidExpr) {
+    return "NOT EXISTS ("
+      + "SELECT 1 FROM qingka_wangke_user_role ur "
+      + "JOIN qingka_wangke_role r ON r.id = ur.role_id "
+      + "WHERE ur.uid = " + uidExpr + " "
+      + "AND r.status = 1 AND r.enabled = 1 "
+      + "AND UPPER(TRIM(IFNULL(r.role_key, ''))) IN ('R_SUPER','SUPER')"
+      + ")";
+  }
+
   private Map<String, Object> buildFinanceSummary() {
-    BigDecimal totalLiability = queryDecimalOrZero("SELECT COALESCE(SUM(money),0) FROM qingka_wangke_user WHERE uid != 1");
+    BigDecimal totalLiability = queryDecimalOrZero(
+      "SELECT COALESCE(SUM(u.money),0) FROM qingka_wangke_user u WHERE " + notSuperUserSql("u.uid")
+    );
     BigDecimal totalRecharge = queryDecimalOrZero(
-      "SELECT COALESCE(SUM(CAST(zcz AS DECIMAL(15,2))),0) FROM qingka_wangke_user WHERE uid != 1"
+      "SELECT COALESCE(SUM(CAST(u.zcz AS DECIMAL(15,2))),0) FROM qingka_wangke_user u WHERE " + notSuperUserSql("u.uid")
     );
 
     String orderStatusPlaceholder = buildPlaceholderSegment(INVALID_ORDER_STATUSES.size());
     String totalConsumptionSql =
       "SELECT COALESCE(SUM(CAST(fees AS DECIMAL(15,2))),0) FROM qingka_wangke_order "
-        + "WHERE uid != 1 AND status NOT IN (" + orderStatusPlaceholder + ")";
+        + "WHERE " + notSuperUserSql("uid") + " AND status NOT IN (" + orderStatusPlaceholder + ")";
     BigDecimal totalConsumption = queryDecimalOrZero(totalConsumptionSql, INVALID_ORDER_STATUSES.toArray());
-    long totalUsers = queryLongOrZero("SELECT COUNT(*) FROM qingka_wangke_user WHERE uid != 1");
+    long totalUsers = queryLongOrZero("SELECT COUNT(*) FROM qingka_wangke_user u WHERE " + notSuperUserSql("u.uid"));
 
     Map<String, Object> financeSummary = new LinkedHashMap<>();
     financeSummary.put("total_liability", totalLiability.setScale(2, RoundingMode.HALF_UP));
@@ -136,7 +161,7 @@ public class XhzSvcImpl implements XhzSvc {
         + "SUM(CASE WHEN type LIKE ? AND type NOT LIKE ? THEN 1 ELSE 0 END) web_order_count, "
         + "SUM(CASE WHEN type LIKE ? THEN 1 ELSE 0 END) invite_register_count "
         + "FROM qingka_wangke_log "
-        + "WHERE addtime >= ? AND uid != 1";
+        + "WHERE addtime >= ? AND " + notSuperUserSql("uid");
 
     Map<String, Object> conversionRow = querySingleRow(
       conversionSql,
@@ -181,7 +206,7 @@ public class XhzSvcImpl implements XhzSvc {
         + "COUNT(u.uid) user_count, "
         + "COALESCE(SUM(u.money),0) total_balance "
         + "FROM qingka_wangke_dengji d "
-        + "LEFT JOIN qingka_wangke_user u ON u.addprice = d.rate AND u.uid != 1 "
+        + "LEFT JOIN qingka_wangke_user u ON u.addprice = d.rate AND " + notSuperUserSql("u.uid") + " "
         + "GROUP BY d.id, d.name, d.sort "
         + "ORDER BY d.sort ASC, d.id ASC";
 
@@ -276,7 +301,7 @@ public class XhzSvcImpl implements XhzSvc {
         + "  WHERE status NOT IN (" + statusPlaceholderSegment + ") "
         + "  GROUP BY uid"
         + ") order_stats ON order_stats.uid = user_info.uid "
-        + "WHERE user_info.uid != 1 "
+        + "WHERE " + notSuperUserSql("user_info.uid") + " "
         + "AND (user_info.money > ? OR COALESCE(CAST(user_info.zcz AS DECIMAL(15,2)),0) > ?) "
         + "ORDER BY user_info.money DESC "
         + "LIMIT ?";

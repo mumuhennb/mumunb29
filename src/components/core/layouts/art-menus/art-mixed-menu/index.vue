@@ -19,7 +19,6 @@
       <div class="box-border flex-c flex-shrink-0 flex-nowrap h-15 whitespace-nowrap">
         <template v-for="item in processedMenuList" :key="item.meta.title">
           <div
-            v-if="!item.meta.isHide"
             class="menu-item relative flex-shrink-0 h-10 px-3 text-sm flex-c c-p hover:text-theme"
             :class="{
               'menu-item-active text-theme': item.isActive
@@ -38,6 +37,9 @@
               {{ item.formattedTitle }}
             </span>
             <div v-if="item.meta.showBadge" class="art-badge art-badge-mixed" />
+            <div v-if="item.meta.showTextBadge" class="art-text-badge">
+              {{ item.meta.showTextBadge }}
+            </div>
           </div>
         </template>
       </div>
@@ -104,6 +106,36 @@
     return String(route.meta.activePath || route.path)
   })
 
+  const isNavigableRoute = (item: AppRouteRecord): boolean => {
+    return !!(
+      !item.meta?.isHide &&
+      ((item.path && item.path.trim()) || item.meta?.link || item.meta?.isIframe === true) &&
+      (item.component || item.meta?.link || item.meta?.isIframe === true)
+    )
+  }
+
+  const filterMenuItems = (items: AppRouteRecord[]): AppRouteRecord[] => {
+    return items
+      .filter((item) => {
+        if (item.meta?.isHide) {
+          return false
+        }
+
+        if (item.children?.length) {
+          const children = filterMenuItems(item.children)
+          return children.length > 0 || isNavigableRoute(item)
+        }
+
+        return isNavigableRoute(item)
+      })
+      .map((item) => ({
+        ...item,
+        children: item.children ? filterMenuItems(item.children) : undefined
+      }))
+  }
+
+  const visibleMenuList = computed(() => filterMenuItems(props.list))
+
   /**
    * 判断菜单项是否为激活状态
    * 递归检查子菜单中是否包含当前路径
@@ -132,7 +164,7 @@
    * 缓存每个菜单项的激活状态和格式化标题
    */
   const processedMenuList = computed<ProcessedMenuItem[]>(() => {
-    return props.list.map((item) => ({
+    return visibleMenuList.value.map((item) => ({
       ...item,
       isActive: isMenuItemActive(item),
       formattedTitle: formatMenuTitle(item.meta.title)

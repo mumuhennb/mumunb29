@@ -1,8 +1,8 @@
-﻿<template>
+<template>
   <div class="art-card h-82 p-5 mb-5 max-sm:mb-4">
     <div class="art-card-header">
       <div class="title">
-        <h4>近7日趋势</h4>
+        <h4>业务量与服务水平</h4>
       </div>
     </div>
 
@@ -11,53 +11,57 @@
       class="mt-6"
       height="14.3rem"
       :data="volumeServiceData"
-      :xAxisData="serviceCategories"
+      :xAxisData="xAxisData"
       :showLegend="true"
       :showAxisLine="false"
       :stack="true"
-      barWidth="28%"
+      barWidth="22%"
       :loading="loading"
     />
-    <div v-else class="analysis-empty">近7日暂无订单/代理趋势数据</div>
+    <div v-else class="analysis-empty">近7日暂无业务趋势数据</div>
   </div>
 </template>
 
 <script setup lang="ts">
-  import type { FxyAnalysisMonthLine } from '@/api/ybp/fxyapi'
+  import type { FxyAnalysisWeekSummary, FxyAnalysisWeekLogs } from '@/api/ybp/fxyapi'
   import type { BarDataItem } from '@/types/component/chart'
 
   interface Props {
-    monthLine: FxyAnalysisMonthLine
+    weekSummary: FxyAnalysisWeekSummary
+    weekLogs: FxyAnalysisWeekLogs
     loading?: boolean
   }
 
   const props = withDefaults(defineProps<Props>(), {
     loading: false,
-    monthLine: () => ({
+    weekSummary: () => ({
       days: [],
       orders: [],
-      agents: []
+      invites: [],
+      fees: []
+    }),
+    weekLogs: () => ({
+      ck: [],
+      add: []
     })
   })
 
   const loading = computed(() => props.loading)
 
-  const recentStart = computed(() => {
-    const total = props.monthLine?.days?.length || 0
-    return total > 7 ? total - 7 : 0
+  const xAxisData = computed(() => {
+    const days = Array.isArray(props.weekSummary.days) ? props.weekSummary.days : []
+    return days.length ? days : ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
   })
-
-  const serviceCategories = computed(() => (props.monthLine.days || []).slice(recentStart.value))
 
   const volumeServiceData = computed<BarDataItem[]>(() => [
     {
-      name: '订单',
-      data: (props.monthLine.orders || []).slice(recentStart.value).map((v) => Number(v || 0)),
+      name: '查课',
+      data: (props.weekLogs.ck || []).map((v) => Number(v || 0)),
       stack: 'total'
     },
     {
-      name: '代理',
-      data: (props.monthLine.agents || []).slice(recentStart.value).map((v) => Number(v || 0)),
+      name: '添加任务',
+      data: (props.weekLogs.add || []).map((v) => Number(v || 0)),
       stack: 'total'
     }
   ])

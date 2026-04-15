@@ -16,4 +16,3 @@ public class PublicShopPageCtl {
     return "forward:/shop/t2/index.html";
   }
 }
-

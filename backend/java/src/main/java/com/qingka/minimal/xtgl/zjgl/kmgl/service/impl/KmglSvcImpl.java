@@ -16,7 +16,6 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -311,7 +310,20 @@ public class KmglSvcImpl implements KmglSvc {
 
   private void ensureAdmin(Integer uid) {
     ensureAuthenticated(uid);
-    if (!Objects.equals(uid, 1)) {
+    long matched =
+      kmglMap.queryForLong(
+        """
+        SELECT COUNT(*)
+        FROM qingka_wangke_user_role ur
+        INNER JOIN qingka_wangke_role r ON r.id = ur.role_id
+        WHERE ur.uid = ?
+          AND r.status = 1
+          AND r.enabled = 1
+          AND UPPER(TRIM(IFNULL(r.role_key, ''))) IN ('R_SUPER','SUPER')
+        """,
+        uid
+      );
+    if (matched <= 0L) {
       throw new KmglBizEx(403, "No permission");
     }
   }

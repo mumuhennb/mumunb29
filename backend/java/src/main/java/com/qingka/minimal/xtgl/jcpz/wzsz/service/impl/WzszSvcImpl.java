@@ -6,16 +6,24 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class WzszSvcImpl implements WzszSvc {
+  private static final long SHOP_TOKEN_TTL_MIN_SECONDS = 600L;
+  private static final long QUERY_TOKEN_TTL_MIN_SECONDS = 1800L;
+
   private static final Set<String> BOOLEAN_KEYS = Set.of(
     "sykg",
     "sjqykg",
     "user_yqzc",
     "user_htkh",
+    "agent_flat_open_enabled",
+    "register_need_vercode",
+    "login_slider_verify_enabled",
+    "login_digit_verify_enabled",
     "is_qqpay",
     "is_wxpay",
     "is_alipay",
@@ -30,6 +38,8 @@ public class WzszSvcImpl implements WzszSvc {
     "epay_zs_zhiya",
     "epay_zs_hdkg",
     "tcggkg",
+    "ai_kefu_kg",
+    "ai_auto_resume_kg",
     "online_ktx",
     "online_qykg"
   );
@@ -109,6 +119,15 @@ public class WzszSvcImpl implements WzszSvc {
     if (BOOLEAN_KEYS.contains(key)) {
       return parseBooleanFlag(rawValue) ? "1" : "0";
     }
+    if ("public_shop_token_secret".equals(key)) {
+      return normalizeTokenSecret(rawValue);
+    }
+    if ("public_shop_token_ttl_sec".equals(key)) {
+      return normalizeSeconds(rawValue, 7200L, SHOP_TOKEN_TTL_MIN_SECONDS, "shop_token 有效期");
+    }
+    if ("public_query_token_ttl_sec".equals(key)) {
+      return normalizeSeconds(rawValue, 259200L, QUERY_TOKEN_TTL_MIN_SECONDS, "query_token 有效期");
+    }
     return rawValue == null ? "" : String.valueOf(rawValue);
   }
 
@@ -142,6 +161,39 @@ public class WzszSvcImpl implements WzszSvc {
     return value == null ? "" : value;
   }
 
+  private String normalizeTokenSecret(Object rawValue) {
+    String text = rawValue == null ? "" : String.valueOf(rawValue).trim();
+    if (text.isEmpty()) {
+      return generateTokenSecret();
+    }
+    if (text.length() < 16) {
+      throw new IllegalArgumentException("商城令牌密钥长度不能小于16位");
+    }
+    return text;
+  }
+
+  private String normalizeSeconds(Object rawValue, long defaultValue, long minValue, String label) {
+    String text = rawValue == null ? "" : String.valueOf(rawValue).trim();
+    long value;
+    if (text.isEmpty()) {
+      value = defaultValue;
+    } else {
+      try {
+        value = Long.parseLong(text);
+      } catch (NumberFormatException ex) {
+        throw new IllegalArgumentException(label + "必须为整数秒");
+      }
+    }
+    if (value < minValue) {
+      throw new IllegalArgumentException(label + "不能小于" + minValue + "秒");
+    }
+    return String.valueOf(value);
+  }
+
+  private String generateTokenSecret() {
+    return (UUID.randomUUID().toString() + UUID.randomUUID()).replace("-", "").toLowerCase();
+  }
+
   private static Map<String, String> buildDefaults() {
     Map<String, String> defaults = new LinkedHashMap<>();
     defaults.put("sitename", "");
@@ -153,8 +205,28 @@ public class WzszSvcImpl implements WzszSvc {
     defaults.put("tcgonggao", "");
     defaults.put("tcggkg", "1");
     defaults.put("ai_deepseek", "");
+    defaults.put("ai_kefu_kg", "0");
+    defaults.put("ai_auto_resume_kg", "1");
+    defaults.put("ai_chat_fee", "0");
+    defaults.put("ai_provider", "deepseek");
+    defaults.put("ai_model", "");
+    defaults.put("ai_doubao", "");
+    defaults.put("ai_doubao_model", "");
+    defaults.put("ai_doubao_base_url", "https://ark.cn-beijing.volces.com");
+    defaults.put("ai_chat_api_url", "");
+    defaults.put("ai_chat_path", "/chat/completions");
+    defaults.put("ai_deepseek_base_url", "https://api.deepseek.com/v1");
+    defaults.put("ai_deepseek_model", "deepseek-chat");
+    defaults.put("ai_deepseek_timeout", "20");
+    defaults.put("ai_deepseek_cache_time", "600");
+    defaults.put("ai_kefu_prompt", "");
     defaults.put("tongzhidizhi", "");
     defaults.put("user_ktmoney", "0");
+    defaults.put("agent_top_addprice", "0");
+    defaults.put("agent_flat_open_extra_fee", "0");
+    defaults.put("apikeyzd", "300");
+    defaults.put("apikeyfy", "10");
+    defaults.put("register_ip_day_limit", "1");
     defaults.put("epay_api", "");
     defaults.put("epay_pid", "");
     defaults.put("epay_key", "");
@@ -176,10 +248,17 @@ public class WzszSvcImpl implements WzszSvc {
     defaults.put("epay_zs_hdtime", "4");
     defaults.put("epay_zs_hdmoney", "50");
     defaults.put("epay_zs_hdzs", "20%-40%");
+    defaults.put("epay_zs_hd_mode", "random");
+    defaults.put("epay_zs_hd_fixed_percent", "20");
+    defaults.put("epay_zs_hd_bonus_cap", "0");
     defaults.put("sykg", "1");
     defaults.put("sjqykg", "0");
     defaults.put("user_yqzc", "1");
     defaults.put("user_htkh", "1");
+    defaults.put("agent_flat_open_enabled", "0");
+    defaults.put("register_need_vercode", "1");
+    defaults.put("login_slider_verify_enabled", "1");
+    defaults.put("login_digit_verify_enabled", "0");
     defaults.put("is_qqpay", "0");
     defaults.put("is_wxpay", "1");
     defaults.put("is_alipay", "1");
@@ -193,6 +272,9 @@ public class WzszSvcImpl implements WzszSvc {
     defaults.put("online_qykg", "1");
     defaults.put("online_txzdje", "0");
     defaults.put("online_txzgje", "0");
+    defaults.put("public_shop_token_secret", "");
+    defaults.put("public_shop_token_ttl_sec", "7200");
+    defaults.put("public_query_token_ttl_sec", "259200");
     return defaults;
   }
 }

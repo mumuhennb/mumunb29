@@ -66,30 +66,36 @@ public class DsrwHytbWorker {
     long rzid = 0L;
     long ts0 = System.currentTimeMillis();
     try {
-      rzid = dsrwYwService.createRz(RWBM, RWMC, RWLX, triggerType);
       List<Integer> ids = loadMonitorHuoyuanIds();
       if (ids.isEmpty()) {
-        String msg = "未配置监听货源，已跳过";
-        dsrwYwService.addRzmx(rzid, RWBM, null, "failed", "summary", msg, null);
-        dsrwYwService.finishRz(rzid, "skipped", 0, 0, 0, System.currentTimeMillis() - ts0, msg);
-        return true;
+        return force;
       }
 
-      Map<String, Object> result = dsrwHuoyuanSyncService.syncByConfig(1, ids);
+      Map<String, Object> result = dsrwHuoyuanSyncService.syncByConfigAsSystem(ids);
       int total = intValue(result.get("total"), ids.size());
       int success = intValue(result.get("success"), 0);
       int failed = intValue(result.get("failed"), 0);
       int skipped = intValue(result.get("skipped"), 0);
+      int changed = intValue(result.get("changed"), 0);
 
-      String msg = "货源同步完成：总计 " + total + "，成功 " + success + "，失败 " + failed + "，跳过 " + skipped;
+      if (failed <= 0 && changed <= 0) {
+        return force;
+      }
+
+      String msg = "货源同步完成：总计 " + total + "，成功" + success + "，失败" + failed + "，跳过" + skipped + "，变更" + changed;
       String zt = failed > 0 ? (success > 0 ? "partial" : "failed") : "success";
       String mxzt = "success".equals(zt) ? "success" : "failed";
+
+      rzid = dsrwYwService.createRz(RWBM, RWMC, RWLX, triggerType);
       dsrwYwService.addRzmx(rzid, RWBM, null, mxzt, "summary", msg, null);
       dsrwYwService.finishRz(rzid, zt, total, success, failed, System.currentTimeMillis() - ts0, msg);
       return true;
     } catch (Exception e) {
       log.error("督赛事务 货源同步 执行异常", e);
       String err = "执行异常：" + e.getMessage();
+      if (rzid <= 0) {
+        rzid = dsrwYwService.createRz(RWBM, RWMC, RWLX, triggerType);
+      }
       dsrwYwService.addRzmx(rzid, RWBM, null, "failed", "summary", err, null);
       dsrwYwService.finishRz(rzid, "failed", 0, 0, 1, System.currentTimeMillis() - ts0, err);
       return true;

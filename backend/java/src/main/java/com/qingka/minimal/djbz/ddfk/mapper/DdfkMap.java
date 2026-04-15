@@ -2,6 +2,7 @@ package com.qingka.minimal.djbz.ddfk.mapper;
 
 import java.sql.PreparedStatement;
 import java.sql.Statement;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -309,6 +310,39 @@ public class DdfkMap {
 
   public int removeById(Integer gid) {
     return jdbcTemplate.update("DELETE FROM qingka_wangke_gongdan WHERE gid = ? LIMIT 1", gid);
+  }
+
+  public int updateTags(Integer gid, String tags, String updatedAt) {
+    String sql = "UPDATE qingka_wangke_gongdan SET tags=?,updated_at=?,version=version+1 WHERE gid=?";
+    return jdbcTemplate.update(sql, tags, updatedAt, gid);
+  }
+
+  public int decreaseMoneyIfEnough(Integer uid, BigDecimal amount) {
+    if (uid == null || uid <= 0 || amount == null || amount.signum() <= 0) {
+      return 0;
+    }
+    String sql =
+      "UPDATE qingka_wangke_user " +
+      "SET money = CAST(IFNULL(money,0) AS DECIMAL(16,3)) - ? " +
+      "WHERE uid=? AND CAST(IFNULL(money,0) AS DECIMAL(16,3)) >= ? LIMIT 1";
+    return jdbcTemplate.update(sql, amount, uid, amount);
+  }
+
+  public String findConfigValue(String key) {
+    if (key == null || key.isBlank()) {
+      return null;
+    }
+    String sql =
+      "SELECT COALESCE(" +
+      "(SELECT `k` FROM qingka_wangke_config WHERE `v` = ? LIMIT 1)," +
+      "(SELECT `v` FROM qingka_wangke_config WHERE `k` = ? LIMIT 1)" +
+      ")";
+    List<String> rows = jdbcTemplate.query(sql, (rs, rowNum) -> rs.getString(1), key, key);
+    if (rows == null || rows.isEmpty()) {
+      return null;
+    }
+    String out = rows.get(0);
+    return out == null || out.isBlank() ? null : out.trim();
   }
 
   public List<Map<String, Object>> usersByIds(Collection<Integer> uids) {

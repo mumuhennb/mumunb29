@@ -2,8 +2,8 @@
   <div class="art-card p-5 mb-5 h-105 max-sm:mb-4">
     <div class="art-card-header">
       <div class="title">
-        <h4>销售趋势</h4>
-        <p>月度订单对比</p>
+        <h4>订单趋势</h4>
+        <p>近5个月：总订单 vs 已完成</p>
       </div>
     </div>
 

@@ -36,11 +36,21 @@ public class CfSvc {
     }
 
     public Map<String, String> publicBranding() {
-        Map<String, String> data = toMap(cfDao.findByKeys(List.of("sitename", "logo", "ico")));
+        Map<String, String> data = toMap(cfDao.findByKeys(List.of(
+                "sitename",
+                "logo",
+                "ico",
+                "register_need_vercode",
+                "login_slider_verify_enabled",
+                "login_digit_verify_enabled"
+        )));
         Map<String, String> out = new LinkedHashMap<>();
         out.put("sitename", textOrDefault(data.get("sitename"), "Art Design Pro"));
         out.put("logo", textOrDefault(data.get("logo"), ""));
         out.put("ico", textOrDefault(data.get("ico"), ""));
+        out.put("register_need_vercode", textOrDefault(data.get("register_need_vercode"), "1"));
+        out.put("login_slider_verify_enabled", textOrDefault(data.get("login_slider_verify_enabled"), "1"));
+        out.put("login_digit_verify_enabled", textOrDefault(data.get("login_digit_verify_enabled"), "0"));
         return out;
     }
 

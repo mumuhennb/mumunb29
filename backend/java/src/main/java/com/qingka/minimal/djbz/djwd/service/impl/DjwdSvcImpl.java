@@ -12,6 +12,8 @@ import com.qingka.minimal.djbz.djwd.vo.DjwdCatVo;
 import com.qingka.minimal.djbz.djwd.vo.DjwdDocVo;
 import com.qingka.minimal.djbz.djwd.vo.DjwdExportVo;
 import com.qingka.minimal.djbz.djwd.vo.DjwdParamVo;
+import com.qingka.minimal.security.AdminRoleSupport;
+import jakarta.annotation.Resource;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -22,6 +24,8 @@ import org.springframework.stereotype.Service;
 @Service("djbzDjwdSvc")
 public class DjwdSvcImpl implements DjwdSvc {
   private final DjwdMap djwdMap;
+  @Resource
+  private AdminRoleSupport adminRoleSupport;
 
   public DjwdSvcImpl(DjwdMap djwdMap) {
     this.djwdMap = djwdMap;
@@ -219,7 +223,7 @@ public class DjwdSvcImpl implements DjwdSvc {
 
   private void ensureAdmin(Integer uid) {
     ensureAuthenticated(uid);
-    if (!Integer.valueOf(1).equals(uid)) {
+    if (!adminRoleSupport.isAdminOrSuper(uid)) {
       throw new BizException(403, "No permission");
     }
   }
@@ -261,4 +265,3 @@ public class DjwdSvcImpl implements DjwdSvc {
     return value == null ? "" : value.trim();
   }
 }
-

@@ -1,11 +1,20 @@
 package com.qingka.minimal.zxcz.publicshop.dto;
 
 public class PublicShopRepayReq {
+  private String shopToken;
   private String code;
   private String yqm;
   private Integer uid;
   private String outTradeNo;
   private String paymentMethod;
+
+  public String getShopToken() {
+    return shopToken;
+  }
+
+  public void setShopToken(String shopToken) {
+    this.shopToken = shopToken;
+  }
 
   public String getCode() {
     return code;
@@ -47,4 +56,3 @@ public class PublicShopRepayReq {
     this.paymentMethod = paymentMethod;
   }
 }
-

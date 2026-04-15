@@ -5,19 +5,19 @@
         <TodaySales :cards="cards" :loading="loading" />
       </ElCol>
       <ElCol :xl="10" :lg="9" :xs="24">
-        <VisitorInsights :week-logs="weekLogs" :loading="loading" />
+        <VisitorInsights :month-trend="monthTrend" :loading="loading" />
       </ElCol>
     </ElRow>
 
     <ElRow :gutter="20">
       <ElCol :xl="10" :lg="10" :xs="24">
-        <TotalRevenue :month-line="monthLine" :loading="loading" />
+        <TotalRevenue :week-summary="weekSummary" :loading="loading" />
       </ElCol>
       <ElCol :xl="7" :lg="7" :xs="24">
-        <CustomerSatisfaction :order-pie="orderPie" :loading="loading" />
+        <CustomerSatisfaction :week-quality="weekQuality" :loading="loading" />
       </ElCol>
       <ElCol :xl="7" :lg="7" :xs="24">
-        <TargetVsReality :order-pie="orderPie" :loading="loading" />
+        <TargetVsReality :month-compare="monthCompare" :loading="loading" />
       </ElCol>
     </ElRow>
 
@@ -29,7 +29,7 @@
         <SalesMappingByCountry :geo="geo" :loading="loading" />
       </ElCol>
       <ElCol :xl="7" :lg="7" :xs="24">
-        <VolumeServiceLevel :month-line="monthLine" :loading="loading" />
+        <VolumeServiceLevel :week-summary="weekSummary" :week-logs="weekLogs" :loading="loading" />
       </ElCol>
     </ElRow>
   </div>
@@ -53,9 +53,11 @@
   const analysisData = ref<FxyAnalysisData>(createEmptyFxyAnalysis())
 
   const cards = computed(() => analysisData.value.cards)
-  const orderPie = computed(() => analysisData.value.order_pie)
   const weekLogs = computed(() => analysisData.value.week_logs)
-  const monthLine = computed(() => analysisData.value.month_line)
+  const monthTrend = computed(() => analysisData.value.month_trend)
+  const weekSummary = computed(() => analysisData.value.week_summary)
+  const weekQuality = computed(() => analysisData.value.week_quality)
+  const monthCompare = computed(() => analysisData.value.month_compare)
   const hotOrders = computed(() => analysisData.value.hot_orders)
   const geo = computed(() => analysisData.value.geo)
 

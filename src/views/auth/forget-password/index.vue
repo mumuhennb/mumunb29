@@ -55,6 +55,19 @@
                 autocomplete="off"
                 show-password
               />
+              <div v-if="formData.pass" class="password-strength">
+                <div class="password-strength-bars">
+                  <span
+                    v-for="step in 3"
+                    :key="step"
+                    class="password-strength-bar"
+                    :style="getStrengthBarStyle(step)"
+                  />
+                </div>
+                <span class="password-strength-text" :style="{ color: passwordStrength.color }">
+                  {{ $t('forgetPassword.passwordStrength.title') }}：{{ passwordStrength.label }}
+                </span>
+              </div>
             </ElFormItem>
 
             <ElFormItem prop="confirmPass">
@@ -160,7 +173,11 @@
     callback()
   }
 
-  const validateConfirmPass = (_rule: unknown, value: string, callback: (error?: Error) => void) => {
+  const validateConfirmPass = (
+    _rule: unknown,
+    value: string,
+    callback: (error?: Error) => void
+  ) => {
     if (!value) {
       callback(new Error(t('forgetPassword.rule.confirmPasswordRequired')))
       return
@@ -177,13 +194,49 @@
       { required: true, message: t('forgetPassword.rule.userRequired'), trigger: 'blur' },
       { validator: validateUser, trigger: 'blur' }
     ],
-    vercode: [{ required: true, message: t('forgetPassword.rule.vercodeRequired'), trigger: 'blur' }],
+    vercode: [
+      { required: true, message: t('forgetPassword.rule.vercodeRequired'), trigger: 'blur' }
+    ],
     pass: [
       { required: true, message: t('forgetPassword.rule.passwordRequired'), trigger: 'blur' },
-      { min: PASSWORD_MIN_LENGTH, message: t('forgetPassword.rule.passwordLength'), trigger: 'blur' }
+      {
+        min: PASSWORD_MIN_LENGTH,
+        message: t('forgetPassword.rule.passwordLength'),
+        trigger: 'blur'
+      }
     ],
     confirmPass: [{ required: true, validator: validateConfirmPass, trigger: 'blur' }]
   }))
+
+  const passwordStrength = computed(() => {
+    const password = formData.pass || ''
+    if (!password) {
+      return {
+        score: 0,
+        label: t('forgetPassword.passwordStrength.empty'),
+        color: 'var(--el-text-color-secondary)'
+      }
+    }
+
+    let rawScore = 0
+    if (password.length >= PASSWORD_MIN_LENGTH) rawScore += 1
+    if (/[A-Za-z]/.test(password) && /\d/.test(password)) rawScore += 1
+    if ((/[A-Z]/.test(password) && /[a-z]/.test(password)) || /[^A-Za-z0-9]/.test(password)) {
+      rawScore += 1
+    }
+    const score = Math.min(rawScore, 3)
+
+    if (score <= 1) return { score, label: t('forgetPassword.passwordStrength.weak'), color: '#f56c6c' }
+    if (score === 2) return { score, label: t('forgetPassword.passwordStrength.medium'), color: '#e6a23c' }
+    return { score, label: t('forgetPassword.passwordStrength.strong'), color: '#67c23a' }
+  })
+
+  const getStrengthBarStyle = (step: number) => {
+    if (step <= passwordStrength.value.score) {
+      return { backgroundColor: passwordStrength.value.color }
+    }
+    return { backgroundColor: 'var(--el-fill-color-light)' }
+  }
 
   const startCooldown = (seconds: number) => {
     clearCooldownTimer()
@@ -279,5 +332,30 @@
 
 <style scoped>
   @import '../login/style.css';
-</style>
 
+  .password-strength {
+    width: 100%;
+    flex: 0 0 100%;
+    margin-top: 8px;
+  }
+
+  .password-strength-bars {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .password-strength-bar {
+    height: 4px;
+    border-radius: 999px;
+    transition: all 0.2s ease;
+  }
+
+  .password-strength-text {
+    display: inline-block;
+    margin-top: 6px;
+    font-size: 12px;
+    line-height: 1;
+  }
+</style>

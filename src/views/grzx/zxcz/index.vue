@@ -13,7 +13,7 @@
               </div>
 
               <div class="form-row">
-                <div class="label">预设充值金额</div>
+                <div class="label">快捷选择</div>
                 <div class="preset-row">
                   <ElButton
                     v-for="item in presetAmounts"
@@ -21,7 +21,7 @@
                     :type="Number(amount) === item ? 'primary' : 'default'"
                     @click="amount = item"
                   >
-                    {{ item }} 积分
+                    {{ item }}
                   </ElButton>
                 </div>
               </div>
@@ -72,12 +72,57 @@
               >
                 立即充值
               </ElButton>
+            </ElTabPane>
 
-              <div class="rules-box">
-                <div class="rules-title">充值规则</div>
-                <ul class="rules-list">
-                  <li v-for="(line, idx) in percentRuleTexts" :key="idx">{{ line }}</li>
-                </ul>
+            <ElTabPane v-if="canOnlineRecharge" label="赠送规则" name="rules">
+              <div class="rules-panel">
+                <div class="rules-box">
+                  <div class="rules-title">赠送规则</div>
+                  <ul class="rules-list">
+                    <li v-for="(line, idx) in percentRuleTexts" :key="idx">{{ line }}</li>
+                  </ul>
+                </div>
+              </div>
+            </ElTabPane>
+
+            <ElTabPane v-if="canOnlineRecharge" label="充值活动" name="activity">
+              <div class="activity-panel">
+                <div class="card-header">
+                  <span class="title">充值活动</span>
+                  <ElTag :type="activity.open ? 'success' : 'info'" effect="light">
+                    {{ activity.open ? "进行中" : "未开启" }}
+                  </ElTag>
+                </div>
+                <div class="activity-grid">
+                  <div class="activity-item">
+                    <div class="k">活动名称</div>
+                    <div class="v">{{ activity.name }}</div>
+                  </div>
+                  <div class="activity-item">
+                    <div class="k">活动日期</div>
+                    <div class="v">{{ activityDayLabelText }}</div>
+                  </div>
+                  <div class="activity-item">
+                    <div class="k">单笔上限</div>
+                    <div class="v">{{ formatPoint(activity.maxAmount) }} 积分</div>
+                  </div>
+                  <div class="activity-item">
+                    <div class="k">活动赠送</div>
+                    <div class="v">{{ activity.giftRange }}</div>
+                  </div>
+                  <div class="activity-item">
+                    <div class="k">赠送策略</div>
+                    <div class="v">{{ activityModeText }}</div>
+                  </div>
+                  <div class="activity-item">
+                    <div class="k">赠送封顶</div>
+                    <div class="v">{{ activityBonusCapText }}</div>
+                  </div>
+                  <div class="activity-item">
+                    <div class="k">今日参与状态</div>
+                    <div class="v">{{ activity.participated ? "已参与" : "未参与" }}</div>
+                  </div>
+                </div>
               </div>
             </ElTabPane>
 
@@ -164,47 +209,17 @@
           </ElTabs>
         </ElCard>
 
-        <ElCard v-if="canOnlineRecharge" shadow="never" class="panel-card">
-          <template #header>
-            <div class="card-header">
-              <span class="title">充值活动</span>
-              <ElTag :type="activity.open ? 'success' : 'info'" effect="light">
-                {{ activity.open ? "进行中" : "未开启" }}
-              </ElTag>
-            </div>
-          </template>
-
-          <div class="activity-grid">
-            <div class="activity-item">
-              <div class="k">活动名称</div>
-              <div class="v">{{ activity.name }}</div>
-            </div>
-            <div class="activity-item">
-              <div class="k">活动日期</div>
-              <div class="v">{{ activity.dayLabel }}</div>
-            </div>
-            <div class="activity-item">
-              <div class="k">单笔上限</div>
-              <div class="v">{{ formatPoint(activity.maxAmount) }} 积分</div>
-            </div>
-            <div class="activity-item">
-              <div class="k">活动赠送</div>
-              <div class="v">{{ activity.giftRange }}</div>
-            </div>
-            <div class="activity-item">
-              <div class="k">今日参与状态</div>
-              <div class="v">{{ activity.participated ? "已参与" : "未参与" }}</div>
-            </div>
-          </div>
-        </ElCard>
       </div>
 
       <div class="right-col">
-        <ElCard shadow="never" class="panel-card">
+        <ElCard shadow="never" class="panel-card record-card">
           <template #header>
             <div class="card-header">
               <span class="title">充值记录</span>
-              <ElButton size="small" :loading="recordLoading" @click="handleRefresh">刷新</ElButton>
+              <ElSpace wrap>
+                <ElButton size="small" :loading="exportingCsv" @click="handleExportCsv">导出 CSV</ElButton>
+                <ElButton size="small" :loading="recordLoading" @click="handleRefresh">刷新</ElButton>
+              </ElSpace>
             </div>
           </template>
 
@@ -231,7 +246,16 @@
               <ElOption label="已取消" value="2" />
               <ElOption label="已过期" value="3" />
             </ElSelect>
-            <div class="record-actions">
+            <ElDatePicker
+              v-model="recordDateRange"
+              type="datetimerange"
+              value-format="YYYY-MM-DD HH:mm:ss"
+              range-separator="至"
+              start-placeholder="开始时间"
+              end-placeholder="结束时间"
+              class="filter-item filter-item-date"
+            />
+            <div v-if="isAdmin" class="record-actions">
               <ElButton type="primary" :loading="recordLoading" @click="handleRecordSearch">
                 搜索
               </ElButton>
@@ -239,49 +263,101 @@
             </div>
           </div>
 
-          <ElTable v-loading="recordLoading" :data="recordRows" border stripe :max-height="520">
-            <ElTableColumn v-if="isAdmin" prop="uid" label="UID" width="90" align="center" />
-            <ElTableColumn prop="out_trade_no" label="订单号" min-width="185" />
-            <ElTableColumn v-if="isAdmin" prop="user_name" label="账号" min-width="120" />
-            <ElTableColumn prop="type" label="支付方式" width="140" align="center" />
-            <ElTableColumn prop="money" label="充值积分" width="110" align="center" />
-            <ElTableColumn prop="money2" label="到账积分" width="120" align="center">
-              <template #default="{ row }">
-                <span class="money-in">{{ row.money2 || row.money }}</span>
-              </template>
-            </ElTableColumn>
-            <ElTableColumn label="状态" width="110" align="center">
-              <template #default="{ row }">
-                <ElTag :type="statusTagType(row.status)" effect="light">
-                  {{ row.status_text || "待支付" }}
-                </ElTag>
-              </template>
-            </ElTableColumn>
-            <ElTableColumn prop="addtime" label="创建时间" min-width="165" />
-            <ElTableColumn prop="endtime" label="完成时间" min-width="165" />
-            <ElTableColumn v-if="isAdmin" label="操作" width="100" align="center">
-              <template #default="{ row }">
-                <ElButton
-                  v-if="row.can_repair"
-                  type="primary"
-                  link
-                  :loading="repairingOutTradeNo === row.out_trade_no"
-                  @click="handleRepairOrder(row)"
-                >
-                  手动补单
-                </ElButton>
-                <span v-else>-</span>
-              </template>
-            </ElTableColumn>
-          </ElTable>
+          <div class="record-table-wrap">
+            <ElTable
+              v-loading="recordLoading"
+              :data="recordRows"
+              border
+              stripe
+              :max-height="520"
+              class="record-table"
+            >
+              <ElTableColumn
+                v-if="isAdmin"
+                prop="uid"
+                label="UID"
+                width="90"
+                align="center"
+                show-overflow-tooltip
+              />
+              <ElTableColumn prop="out_trade_no" label="订单号" min-width="220" show-overflow-tooltip />
+              <ElTableColumn
+                v-if="isAdmin"
+                prop="user_name"
+                label="账号"
+                min-width="120"
+                show-overflow-tooltip
+              />
+              <ElTableColumn prop="type" label="支付方式" width="140" align="center" show-overflow-tooltip />
+              <ElTableColumn prop="money" label="充值积分" width="110" align="center" />
+              <ElTableColumn prop="money2" label="到账积分" width="120" align="center">
+                <template #default="{ row }">
+                  <span class="money-in">{{ row.money2 || row.money }}</span>
+                </template>
+              </ElTableColumn>
+              <ElTableColumn label="状态" width="110" align="center">
+                <template #default="{ row }">
+                  <ElTag :type="statusTagType(row.status)" effect="light">
+                    {{ row.status_text || "待支付" }}
+                  </ElTag>
+                </template>
+              </ElTableColumn>
+              <ElTableColumn label="活动赠送" width="110" align="center">
+                <template #default="{ row }">
+                  <ElTag :type="Number(row.activity_hit || 0) === 1 ? 'success' : 'info'" effect="light">
+                    {{ Number(row.activity_hit || 0) === 1 ? "命中" : "未命中" }}
+                  </ElTag>
+                </template>
+              </ElTableColumn>
+              <ElTableColumn
+                v-if="isAdmin"
+                prop="repair_uid"
+                label="补单人UID"
+                width="110"
+                align="center"
+                show-overflow-tooltip
+              />
+              <ElTableColumn
+                v-if="isAdmin"
+                prop="repair_reason"
+                label="补单原因"
+                min-width="160"
+                show-overflow-tooltip
+              />
+              <ElTableColumn
+                v-if="isAdmin"
+                prop="repair_time"
+                label="补单时间"
+                min-width="180"
+                show-overflow-tooltip
+              />
+              <ElTableColumn prop="addtime" label="创建时间" min-width="180" show-overflow-tooltip />
+              <ElTableColumn prop="endtime" label="完成时间" min-width="180" show-overflow-tooltip />
+              <ElTableColumn v-if="isAdmin" label="操作" width="110" align="center">
+                <template #default="{ row }">
+                  <ElButton
+                    v-if="row.can_repair"
+                    type="primary"
+                    link
+                    :loading="repairingOutTradeNo === row.out_trade_no"
+                    @click="handleRepairOrder(row)"
+                  >
+                    手动补单
+                  </ElButton>
+                  <span v-else>-</span>
+                </template>
+              </ElTableColumn>
+            </ElTable>
+          </div>
 
-          <div class="record-pagination">
+          <div class="record-pagination custom-pagination">
             <ElPagination
+              background
               :current-page="recordPage"
               :page-size="recordPageSize"
               :page-sizes="recordPageSizes"
               :total="recordTotal"
-              layout="prev, pager, next, jumper, ->, total, sizes"
+              layout="total, prev, pager, next, sizes, jumper"
               @current-change="handleRecordPageChange"
               @size-change="handleRecordSizeChange"
             />
@@ -357,6 +433,7 @@
   import { ElMessage, ElMessageBox } from 'element-plus'
   import {
     createZxczOrder,
+    exportZxczOrders,
     fetchZxczOrders,
     fetchZxczOverview,
     fetchZxczPayQrcode,
@@ -380,10 +457,11 @@
   const openingPayDialog = ref(false)
   const payStatusLoading = ref(false)
   const kamiLoading = ref(false)
+  const exportingCsv = ref(false)
   const repairingOutTradeNo = ref('')
 
   const overview = ref<ZxczOverview | null>(null)
-  const activeTab = ref<'online' | 'kami' | 'parent'>('online')
+  const activeTab = ref<'online' | 'rules' | 'activity' | 'kami' | 'parent'>('online')
   const amount = ref<number | null>(10)
   const payType = ref('')
   const outTradeNo = ref('')
@@ -392,12 +470,13 @@
   const recordRows = ref<ZxczOrderItem[]>([])
   const recordTotal = ref(0)
   const recordPage = ref(1)
-  const recordPageSize = ref(20)
-  const recordPageSizes = [20, 50, 100]
+  const recordPageSize = ref(10)
+  const recordPageSizes = [10, 20, 50, 100]
   const recordKeyword = ref('')
   const recordStatus = ref('all')
   const recordUidKeyword = ref('')
-  const presetAmounts = [10, 20, 50, 100, 200]
+  const recordDateRange = ref<[string, string] | []>([])
+  const presetAmounts = [10, 50, 100, 200]
 
   const payDialogVisible = ref(false)
   const payDialogLoading = ref(false)
@@ -407,11 +486,28 @@
   const payExpireTime = ref(0)
   const nowTick = ref(Date.now())
   const payResult = ref<ZxczPayStatusResult | null>(null)
+  const weekdayLabels = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+  const weekdayShortLabels = ['日', '一', '二', '三', '四', '五', '六']
+  const activityReminderStoragePrefix = 'grzx-zxcz-activity-reminder'
   let countdownTimer: ReturnType<typeof setInterval> | null = null
   let pollTimer: ReturnType<typeof setInterval> | null = null
   let autoCloseTimer: ReturnType<typeof setTimeout> | null = null
+  let activityReminderShowing = false
 
-  const isAdmin = computed(() => Number(overview.value?.user?.uid || 0) === 1)
+  const isAdmin = computed(() => {
+    if (typeof overview.value?.user?.isAdmin === 'boolean') {
+      return overview.value.user.isAdmin
+    }
+    const roles = Array.isArray(userStore.info?.roles)
+      ? userStore.info.roles.map((item) => String(item || '').trim().toUpperCase())
+      : []
+    return (
+      roles.includes('R_SUPER') ||
+      roles.includes('R_ADMIN') ||
+      roles.includes('SUPER') ||
+      roles.includes('ADMIN')
+    )
+  })
 
   const canOnlineRecharge = computed(() => {
     if (typeof overview.value?.onlineRechargeAllowed === 'boolean') {
@@ -419,8 +515,7 @@
     }
     const profile = userStore.info?.profile
     const czAuth = Number(profile?.czAuth || overview.value?.user?.czAuth || 0)
-    const parentUid = Number(profile?.uuid || overview.value?.user?.uuid || 0)
-    return czAuth === 1 || parentUid === 1
+    return czAuth === 1 || isAdmin.value
   })
 
   const onlineDeniedText = computed(
@@ -459,6 +554,9 @@
       giftRange: '20%-40%',
       minPercent: 20,
       maxPercent: 40,
+      giftMode: 'random',
+      fixedPercent: 20,
+      bonusCap: 0,
       normalGiftEnabled: false,
       mijiaJoin: false,
       zhiyaJoin: false,
@@ -470,6 +568,15 @@
       normalRules: [],
       ruleTexts: []
     }
+  })
+
+  const activityDayOfWeek = computed(() =>
+    resolveActivityDayOfWeek(activity.value?.dayOfWeek, activity.value?.dayLabel)
+  )
+
+  const activityDayLabelText = computed(() => {
+    const label = String(activity.value?.dayLabel || '').trim()
+    return label || weekdayLabels[activityDayOfWeek.value]
   })
 
   const giftBlockedReason = computed(() => {
@@ -509,11 +616,25 @@
   })
 
   const activityPercentText = computed(() => {
+    if (String(activity.value.giftMode || 'random') === 'fixed') {
+      const fixed = Number(activity.value.fixedPercent || 0)
+      return `${fixed}%`
+    }
     const min = Number(activity.value.minPercent || 0)
     const max = Number(activity.value.maxPercent || min)
     if (min <= 0 && max <= 0) return '0%'
     if (min === max) return `${min}%`
     return `${min}%-${max}%`
+  })
+
+  const activityModeText = computed(() => {
+    return String(activity.value.giftMode || 'random') === 'fixed' ? '固定比例' : '区间随机'
+  })
+
+  const activityBonusCapText = computed(() => {
+    const cap = Number(activity.value.bonusCap || 0)
+    if (!Number.isFinite(cap) || cap <= 0) return '不封顶'
+    return `${formatPoint(cap)} 积分`
   })
 
   const percentHintText = computed(() => {
@@ -543,11 +664,26 @@
       !activity.value.participated &&
       value <= Number(activity.value.maxAmount || 0)
     ) {
+      const cap = Number(activity.value.bonusCap || 0)
+      if (String(activity.value.giftMode || 'random') === 'fixed') {
+        const fixed = Number(activity.value.fixedPercent || 0)
+        let total = value * (1 + fixed / 100)
+        if (cap > 0) {
+          const maxTotal = value + cap
+          if (total > maxTotal) total = maxTotal
+        }
+        return formatPoint(total)
+      }
       const min = Number(activity.value.minPercent || 0)
       const max = Number(activity.value.maxPercent || min)
-      const minTotal = value * (1 + min / 100)
-      const maxTotal = value * (1 + max / 100)
-      if (min === max) return formatPoint(minTotal)
+      let minTotal = value * (1 + min / 100)
+      let maxTotal = value * (1 + max / 100)
+      if (cap > 0) {
+        const maxReach = value + cap
+        if (minTotal > maxReach) minTotal = maxReach
+        if (maxTotal > maxReach) maxTotal = maxReach
+      }
+      if (minTotal === maxTotal) return formatPoint(minTotal)
       return `${formatPoint(minTotal)} ~ ${formatPoint(maxTotal)}`
     }
     if (currentRule.value) {
@@ -580,8 +716,11 @@
 
     if (activity.value.open || activity.value.enabled) {
       lines.push(
-        `活动规则：${activity.value.dayLabel} 首笔充值不超过 ${formatPoint(activity.value.maxAmount)} 积分，赠送 ${activityPercentText.value}`
+        `活动规则：${activityDayLabelText.value} 首笔充值不超过 ${formatPoint(activity.value.maxAmount)} 积分，${activityModeText.value}赠送 ${activityPercentText.value}`
       )
+      if (Number(activity.value.bonusCap || 0) > 0) {
+        lines.push(`活动封顶：单笔最高赠送 ${formatPoint(activity.value.bonusCap || 0)} 积分`)
+      }
     }
 
     return lines
@@ -597,7 +736,7 @@
   })
 
   watch(canOnlineRecharge, (allowed) => {
-    if (!allowed && activeTab.value === 'online') {
+    if (!allowed && ['online', 'rules', 'activity'].includes(activeTab.value)) {
       activeTab.value = 'parent'
     }
     if (allowed && activeTab.value === 'parent') {
@@ -621,6 +760,7 @@
       if (!payType.value && payMethods.value.length > 0) payType.value = payMethods.value[0].value
       if (!amount.value || amount.value < 0.01) amount.value = presetAmounts[0]
       if (!canOnlineRecharge.value) activeTab.value = 'parent'
+      void showActivityReminderIfNeeded()
     } catch (error: any) {
       ElMessage.error(String(error?.message || '加载数据失败'))
     } finally {
@@ -647,13 +787,18 @@
   function buildOrderParams() {
     const statusValue =
       recordStatus.value === 'all' ? undefined : Number.parseInt(recordStatus.value, 10)
+    const hasRange = Array.isArray(recordDateRange.value) && recordDateRange.value.length === 2
+    const startAt = hasRange ? recordDateRange.value[0] : undefined
+    const endAt = hasRange ? recordDateRange.value[1] : undefined
 
     return {
       page: recordPage.value,
       size: recordPageSize.value,
       status: Number.isNaN(statusValue as number) ? undefined : statusValue,
       keyword: recordKeyword.value || undefined,
-      uidKeyword: isAdmin.value ? recordUidKeyword.value || undefined : undefined
+      uidKeyword: isAdmin.value ? recordUidKeyword.value || undefined : undefined,
+      startAt,
+      endAt
     }
   }
 
@@ -663,6 +808,40 @@
 
   async function handleRecordSearch() {
     await loadOrders(true)
+  }
+
+  async function handleExportCsv() {
+    if (exportingCsv.value) return
+    exportingCsv.value = true
+    try {
+      const params = buildOrderParams()
+      const data = await exportZxczOrders({
+        status: params.status,
+        keyword: recordKeyword.value || undefined,
+        uidKeyword: isAdmin.value ? recordUidKeyword.value || undefined : undefined,
+        startAt: params.startAt,
+        endAt: params.endAt
+      })
+      const csvText = String(data?.csv || '')
+      if (!csvText.trim()) {
+        ElMessage.warning('暂无可导出的记录')
+        return
+      }
+      const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' })
+      const fileName = data?.fileName || `zxcz-orders-${new Date().toISOString().slice(0, 10)}.csv`
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(blob)
+      link.download = fileName
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      URL.revokeObjectURL(link.href)
+      ElMessage.success(`导出成功，共 ${Number(data?.count || 0)} 条`)
+    } catch (error: any) {
+      ElMessage.error(String(error?.message || '导出失败'))
+    } finally {
+      exportingCsv.value = false
+    }
   }
 
   async function handleRecordPageChange(page: number) {
@@ -848,13 +1027,20 @@
   async function handleRepairOrder(row: ZxczOrderItem) {
     if (!isAdmin.value || !row?.out_trade_no) return
     try {
-      await ElMessageBox.confirm(
-        `确认手动补单：${row.out_trade_no} ？\n补单后将直接完成到账。`,
+      const { value } = await ElMessageBox.prompt(
+        `确认手动补单：${row.out_trade_no}\n请输入补单原因（将写入审计记录）`,
         '手动补单确认',
-        { type: 'warning' }
+        {
+          inputPlaceholder: '例如：网关回调异常，人工核验后补单',
+          inputValue: '网关回调异常，人工补单',
+          inputPattern: /^.{2,200}$/,
+          inputErrorMessage: '补单原因需 2-200 个字符',
+          confirmButtonText: '确认补单',
+          cancelButtonText: '取消'
+        }
       )
       repairingOutTradeNo.value = row.out_trade_no
-      const res = await repairZxczOrder(row.out_trade_no)
+      const res = await repairZxczOrder(row.out_trade_no, String(value || '').trim())
       ElMessage.success(res.message || '补单成功')
       await Promise.all([loadOverview(), loadOrders()])
     } catch (error: any) {
@@ -876,8 +1062,97 @@
     recordKeyword.value = ''
     recordStatus.value = 'all'
     recordUidKeyword.value = ''
+    recordDateRange.value = []
     recordPage.value = 1
     void loadOrders()
+  }
+
+  function resolveActivityDayOfWeek(dayOfWeek: unknown, dayLabel: unknown) {
+    const n = Number(dayOfWeek)
+    if (Number.isFinite(n)) {
+      if (n >= 0 && n <= 6) return Math.trunc(n)
+      if (n >= 1 && n <= 7) return Math.trunc(n) % 7
+    }
+
+    const label = String(dayLabel || '').trim()
+    const map: Array<[string, number]> = [
+      ['周日', 0],
+      ['星期日', 0],
+      ['周天', 0],
+      ['星期天', 0],
+      ['周一', 1],
+      ['星期一', 1],
+      ['周二', 2],
+      ['星期二', 2],
+      ['周三', 3],
+      ['星期三', 3],
+      ['周四', 4],
+      ['星期四', 4],
+      ['周五', 5],
+      ['星期五', 5],
+      ['周六', 6],
+      ['星期六', 6]
+    ]
+    for (const [key, value] of map) {
+      if (label.includes(key)) return value
+    }
+    return 4
+  }
+
+  async function showActivityReminderIfNeeded() {
+    if (
+      activityReminderShowing ||
+      !canOnlineRecharge.value ||
+      typeof window === 'undefined' ||
+      !overview.value?.activity
+    ) {
+      return
+    }
+
+    const activityEnabled = Boolean(activity.value?.enabled || activity.value?.open)
+    if (!activityEnabled) return
+
+    const eventDay = activityDayOfWeek.value
+    const eventDayWord = weekdayShortLabels[eventDay]
+    const now = new Date()
+    const todayDay = now.getDay()
+    const prevDay = (eventDay + 6) % 7
+
+    let remindType = ''
+    let reminderText = ''
+    if (todayDay === prevDay) {
+      remindType = 'preview'
+      reminderText = `明天是疯狂星期${eventDayWord}活动，欢迎参与`
+    } else if (todayDay === eventDay) {
+      remindType = 'today'
+      reminderText = `今天是疯狂星期${eventDayWord}活动欢迎参与`
+    }
+    if (!reminderText) return
+
+    const storageKey = `${activityReminderStoragePrefix}:${eventDay}:${remindType}:${formatDateKey(now)}`
+    try {
+      if (window.localStorage.getItem(storageKey) === '1') return
+      window.localStorage.setItem(storageKey, '1')
+    } catch {
+      // ignore storage errors and continue showing reminder once.
+    }
+
+    activityReminderShowing = true
+    try {
+      await ElMessageBox.alert(reminderText, '充值活动提醒', {
+        type: 'info',
+        confirmButtonText: '知道了'
+      })
+    } finally {
+      activityReminderShowing = false
+    }
+  }
+
+  function formatDateKey(date: Date) {
+    const y = date.getFullYear()
+    const m = String(date.getMonth() + 1).padStart(2, '0')
+    const d = String(date.getDate()).padStart(2, '0')
+    return `${y}-${m}-${d}`
   }
 
   async function copyText(text: string, label = '内容') {
@@ -1040,6 +1315,15 @@
     padding-top: 10px;
   }
 
+  .rules-panel {
+    padding-top: 2px;
+  }
+
+  .rules-panel .rules-box {
+    border-top: none;
+    padding-top: 0;
+  }
+
   .rules-title {
     font-size: 14px;
     font-weight: 700;
@@ -1097,6 +1381,12 @@
     gap: 10px;
   }
 
+  .activity-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
   .activity-item {
     border: 1px solid var(--el-border-color-lighter);
     border-radius: 8px;
@@ -1115,6 +1405,17 @@
     font-weight: 600;
   }
 
+  .record-card {
+    min-height: 0;
+
+    :deep(.el-card__body) {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+    }
+  }
+
   .record-filters {
     margin-bottom: 10px;
     display: flex;
@@ -1123,11 +1424,26 @@
   }
 
   .filter-item {
-    width: 180px;
+    width: 170px;
   }
 
   .filter-item-wide {
-    width: 220px;
+    width: 210px;
+  }
+
+  .filter-item-date {
+    width: 280px;
+    max-width: 100%;
+  }
+
+  .filter-item-date :deep(.el-date-editor.el-input__wrapper) {
+    min-height: 32px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+
+  .filter-item-date :deep(.el-range-input) {
+    font-size: 12px;
   }
 
   .record-actions {
@@ -1135,10 +1451,71 @@
     gap: 10px;
   }
 
-  .record-pagination {
-    margin-top: 12px;
+  .record-actions :deep(.el-button) {
+    height: 32px;
+    padding: 0 14px;
+  }
+
+  .record-table-wrap {
     display: flex;
-    justify-content: flex-end;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+
+  :deep(.record-table) {
+    flex: 1;
+    min-height: 0;
+  }
+
+  :deep(.record-table .el-table__body .cell) {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .record-pagination {
+    margin-top: auto;
+    padding-top: 12px;
+    display: flex;
+    justify-content: center;
+  }
+
+  .record-pagination :deep(.el-select) {
+    width: 102px !important;
+  }
+
+  .record-pagination.custom-pagination :deep(.el-pagination) {
+    .btn-prev,
+    .btn-next {
+      background-color: transparent;
+      border: 1px solid var(--art-gray-300);
+      transition: border-color 0.15s;
+
+      &:hover:not(.is-disabled) {
+        color: var(--theme-color);
+        border-color: var(--theme-color);
+      }
+    }
+
+    li {
+      box-sizing: border-box;
+      font-weight: 400 !important;
+      background-color: transparent;
+      border: 1px solid var(--art-gray-300);
+      transition: border-color 0.15s;
+
+      &.is-active {
+        font-weight: 400;
+        color: #fff;
+        background-color: var(--theme-color);
+        border: 1px solid var(--theme-color);
+      }
+
+      &:hover:not(.is-disabled) {
+        border-color: var(--theme-color);
+      }
+    }
   }
 
   .money-in {
@@ -1225,6 +1602,10 @@
       width: 100%;
     }
 
+    .filter-item-date {
+      width: 100%;
+    }
+
     .record-actions {
       width: 100%;
     }
@@ -1234,16 +1615,22 @@
     }
 
     .record-pagination {
-      justify-content: flex-start;
+      justify-content: center;
       overflow-x: auto;
-    }
-
-    .activity-grid {
-      grid-template-columns: 1fr;
     }
 
     .kami-panel {
       flex-direction: column;
+    }
+  }
+
+  @media (width <= 640px) {
+    .record-pagination :deep(.el-pagination) {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 15px 0;
+      align-items: center;
+      justify-content: center;
     }
   }
 </style>

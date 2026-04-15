@@ -238,32 +238,40 @@
         <ElCard shadow="never" class="panel-card">
           <template #header>
             <div class="panel-title">
-              <span>实时趋势</span>
-              <ElTag type="info" effect="light">最近 {{ trend.labels.length }} 个采样点</ElTag>
+              <span>实时趋势 · CPU / 内存</span>
             </div>
           </template>
-          <div class="chart-block">
-            <div class="chart-title">CPU / 内存 (%)</div>
-            <ArtLineChart
-              :data="trendLines.cpuMem"
-              :xAxisData="trend.labels"
-              :showLegend="true"
-              symbol="none"
-            />
-          </div>
-          <div class="chart-block">
-            <div class="chart-title">网络速率 (B/s)</div>
-            <ArtLineChart
-              :data="trendLines.net"
-              :xAxisData="trend.labels"
-              :showLegend="true"
-              symbol="none"
-            />
-          </div>
+          <div class="chart-title">CPU / 内存 (%)</div>
+          <ArtLineChart
+            :data="trendLines.cpuMem"
+            :xAxisData="trend.labels"
+            :showLegend="true"
+            :realtimeMode="true"
+            symbol="none"
+          />
         </ElCard>
       </ElCol>
-
       <ElCol :xs="24" :lg="12">
+        <ElCard shadow="never" class="panel-card">
+          <template #header>
+            <div class="panel-title">
+              <span>实时趋势 · 网络速率</span>
+            </div>
+          </template>
+          <div class="chart-title">网络速率 (B/s)</div>
+          <ArtLineChart
+            :data="trendLines.net"
+            :xAxisData="trend.labels"
+            :showLegend="true"
+            :realtimeMode="true"
+            symbol="none"
+          />
+        </ElCard>
+      </ElCol>
+    </ElRow>
+
+    <ElRow :gutter="12">
+      <ElCol :xs="24">
         <ElCard shadow="never" class="panel-card">
           <template #header>
             <div class="panel-title">
@@ -306,7 +314,7 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+  import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
   import { RefreshRight } from '@element-plus/icons-vue'
   import { ElMessage } from 'element-plus'
   import { fetchBtzyStats, type BtzyStats } from '@/api/xtgl/xtxx/btzyapi'
@@ -319,8 +327,11 @@
   const lastRefreshText = ref('-')
   const lastErrorMessage = ref('')
   const connStatus = ref<'checking' | 'ok' | 'error'>('checking')
-  const refreshMs = 2000
-  let refreshTimer: ReturnType<typeof setInterval> | null = null
+  const refreshMs = 1000
+  const trendMax = 120
+  const trendSmoothAlpha = 0.45
+  const isRefreshing = ref(false)
+  let refreshTimer: ReturnType<typeof setTimeout> | null = null
 
   const stats = reactive<BtzyStats>(createEmptyStats())
   const trend = reactive({
@@ -370,7 +381,19 @@
     stopAutoRefresh()
   })
 
+  watch(autoRefresh, (enabled) => {
+    if (enabled) {
+      startAutoRefresh()
+      return
+    }
+    stopAutoRefresh()
+  })
+
   async function refreshStats(showToast: boolean) {
+    if (isRefreshing.value) {
+      return
+    }
+    isRefreshing.value = true
     if (!stats.ts) {
       loading.value = true
     }
@@ -391,23 +414,29 @@
         ElMessage.error(resolveError(error, '监控数据获取失败'))
       }
     } finally {
+      isRefreshing.value = false
       loading.value = false
     }
   }
 
   function startAutoRefresh() {
     stopAutoRefresh()
-    refreshTimer = setInterval(() => {
-      if (!autoRefresh.value) {
-        return
-      }
-      void refreshStats(false)
+    scheduleNextRefresh()
+  }
+
+  function scheduleNextRefresh() {
+    if (!autoRefresh.value) {
+      return
+    }
+    refreshTimer = setTimeout(async () => {
+      await refreshStats(false)
+      scheduleNextRefresh()
     }, refreshMs)
   }
 
   function stopAutoRefresh() {
     if (refreshTimer) {
-      clearInterval(refreshTimer)
+      clearTimeout(refreshTimer)
       refreshTimer = null
     }
   }
@@ -498,11 +527,11 @@
       second: '2-digit'
     })
     trend.labels.push(label)
-    trend.cpu.push(num(data.cpu))
-    trend.mem.push(num(data.mem?.percent))
-    trend.rx.push(num(data.net?.rx_speed))
-    trend.tx.push(num(data.net?.tx_speed))
-    trimTrend(30)
+    pushSmoothed(trend.cpu, num(data.cpu), trendSmoothAlpha)
+    pushSmoothed(trend.mem, num(data.mem?.percent), trendSmoothAlpha)
+    pushSmoothed(trend.rx, num(data.net?.rx_speed), trendSmoothAlpha)
+    pushSmoothed(trend.tx, num(data.net?.tx_speed), trendSmoothAlpha)
+    trimTrend(trendMax)
   }
 
   function trimTrend(max: number) {
@@ -513,6 +542,16 @@
       trend.rx.shift()
       trend.tx.shift()
     }
+  }
+
+  function pushSmoothed(target: number[], next: number, alpha = 0.5) {
+    if (!target.length) {
+      target.push(next)
+      return
+    }
+    const prev = target[target.length - 1]
+    const value = prev + (next - prev) * alpha
+    target.push(Number(value.toFixed(3)))
   }
 
   function createEmptyStats(): BtzyStats {

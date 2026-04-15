@@ -273,7 +273,7 @@
 
   const pagination = reactive({
     current: 1,
-    size: 25,
+    size: 10,
     total: 0
   })
 

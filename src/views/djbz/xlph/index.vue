@@ -102,7 +102,7 @@
           fetchXlphRankList({
             type: board.type,
             page: 1,
-            size: 15
+            size: 10
           })
         )
       )

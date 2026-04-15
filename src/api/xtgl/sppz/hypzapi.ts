@@ -1,8 +1,9 @@
-﻿import request from '@/utils/http'
+import request from '@/utils/http'
 
 export interface HypzItem {
   hid: number
   pt: string
+  biz_category?: string
   name: string
   url: string
   user: string
@@ -12,6 +13,7 @@ export interface HypzItem {
   cookie: string
   money: string
   moneyyz: string
+  order_sync_kg?: number
   status: string
   addtime: string
   endtime: string
@@ -41,6 +43,7 @@ export interface HypzItem {
   youxian_pz?: unknown
   qiehuanxiangmu_kg?: number
   qiehuanxiangmu_pz?: unknown
+  goods_pz?: unknown
   zt?: number
   beizhu?: string
 }
@@ -69,6 +72,7 @@ export interface HypzListParams {
   size: number
   keyword?: string
   pt?: string
+  biz_category?: string
   status?: '0' | '1'
 }
 
@@ -79,6 +83,8 @@ export interface HypzTypeOption {
 
 export interface HypzMeta {
   typeOptions: HypzTypeOption[]
+  bizCategoryOptions?: HypzTypeOption[]
+  bizCategoryStats?: Record<string, number>
   typeAuthModes?: Record<string, number>
 }
 
@@ -90,6 +96,25 @@ export interface HypzSyncBalanceResult {
   updatedAt: string
   details?: Array<Record<string, unknown>>
 }
+
+export interface HypzYylwServiceConfig {
+  id?: number
+  serviceKey:
+    | 'paper'
+    | 'rewrite_text'
+    | 'rewrite_document'
+    | 'polish_text'
+    | 'polish_document'
+    | 'taskbook'
+    | 'proposal'
+    | 'reduce_aigc'
+    | string
+  serviceName: string
+  price: number
+  status: 0 | 1
+}
+
+type HypzPaperServiceType = 'yylw' | 'zwlw' | 'adzs'
 
 export type HypzSavePayload = Record<string, unknown>
 export type HypzUpdatePayload = Record<string, unknown>
@@ -172,7 +197,7 @@ async function fallbackSyncBalanceByHypz(ids: number[]): Promise<HypzSyncBalance
       failed: 0,
       skipped: 0,
       updatedAt: new Date().toISOString(),
-      details: [{ message: '无可同步的货源ID' }]
+      details: [{ message: '\u65e0\u53ef\u540c\u6b65\u7684\u8d27\u6e90ID' }]
     }
   }
 
@@ -199,7 +224,8 @@ async function fallbackSyncBalanceByHypz(ids: number[]): Promise<HypzSyncBalance
       if (details.length < 20) {
         details.push({
           hid,
-          message: err?.message || err?.data?.msg || err?.data?.message || '同步失败'
+          message:
+            err?.message || err?.data?.msg || err?.data?.message || '\u540c\u6b65\u5931\u8d25'
         })
       }
     }
@@ -289,7 +315,11 @@ export async function fetchSyncHypzBalance(ids?: number[]) {
   const payload = safeIds.length > 0 ? { ids: safeIds } : {}
   try {
     return await requestWithUrls<HypzSyncBalanceResult>(
-      ['/api/xtgl/sppz/hypz/sync-balance', '/api/system/huoyuan/sync-balance', '/api/system/legacy-huoyuan/sync-balance'],
+      [
+        '/api/xtgl/sppz/hypz/sync-balance',
+        '/api/system/huoyuan/sync-balance',
+        '/api/system/legacy-huoyuan/sync-balance'
+      ],
       'post',
       payload
     )
@@ -303,3 +333,115 @@ export async function fetchSyncHypzBalance(ids?: number[]) {
   }
 }
 
+export function fetchSyncDakaBalance(ids?: number[]) {
+  return fallbackSyncBalanceByHypz(normalizeIds(ids))
+}
+
+export function fetchHypzYylwServiceConfigs() {
+  return fetchHypzPaperServiceConfigs('yylw')
+}
+
+export function fetchSaveHypzYylwServiceConfig(data: Partial<HypzYylwServiceConfig>) {
+  return fetchSaveHypzPaperServiceConfig('yylw', data)
+}
+
+export function fetchDeleteHypzYylwServiceConfig(serviceKey: string) {
+  return fetchDeleteHypzPaperServiceConfig('yylw', serviceKey)
+}
+
+export function fetchInitHypzYylwServiceConfigs() {
+  return fetchInitHypzPaperServiceConfigs('yylw')
+}
+
+export function fetchHypzZwlwServiceConfigs() {
+  return fetchHypzPaperServiceConfigs('zwlw')
+}
+
+export function fetchSaveHypzZwlwServiceConfig(data: Partial<HypzYylwServiceConfig>) {
+  return fetchSaveHypzPaperServiceConfig('zwlw', data)
+}
+
+export function fetchDeleteHypzZwlwServiceConfig(serviceKey: string) {
+  return fetchDeleteHypzPaperServiceConfig('zwlw', serviceKey)
+}
+
+export function fetchInitHypzZwlwServiceConfigs() {
+  return fetchInitHypzPaperServiceConfigs('zwlw')
+}
+
+export function fetchHypzAdzsServiceConfigs() {
+  return fetchHypzPaperServiceConfigs('adzs')
+}
+
+export function fetchSaveHypzAdzsServiceConfig(data: Partial<HypzYylwServiceConfig>) {
+  return fetchSaveHypzPaperServiceConfig('adzs', data)
+}
+
+export function fetchDeleteHypzAdzsServiceConfig(serviceKey: string) {
+  return fetchDeleteHypzPaperServiceConfig('adzs', serviceKey)
+}
+
+export function fetchInitHypzAdzsServiceConfigs() {
+  return fetchInitHypzPaperServiceConfigs('adzs')
+}
+
+function fetchHypzPaperServiceConfigs(type: HypzPaperServiceType) {
+  const safeType = String(type || '')
+    .trim()
+    .toLowerCase()
+  return requestWithUrls<HypzYylwServiceConfig[]>(
+    [
+      `/api/xtgl/sppz/hypz/${safeType}/services`,
+      `/api/system/huoyuan/${safeType}/services`,
+      `/api/system/legacy-huoyuan/${safeType}/services`
+    ],
+    'get'
+  )
+}
+
+function fetchSaveHypzPaperServiceConfig(
+  type: HypzPaperServiceType,
+  data: Partial<HypzYylwServiceConfig>
+) {
+  const safeType = String(type || '')
+    .trim()
+    .toLowerCase()
+  return requestWithUrls<boolean>(
+    [
+      `/api/xtgl/sppz/hypz/${safeType}/services`,
+      `/api/system/huoyuan/${safeType}/services`,
+      `/api/system/legacy-huoyuan/${safeType}/services`
+    ],
+    'post',
+    data as unknown as Record<string, unknown>
+  )
+}
+
+function fetchDeleteHypzPaperServiceConfig(type: HypzPaperServiceType, serviceKey: string) {
+  const safeType = String(type || '')
+    .trim()
+    .toLowerCase()
+  const encoded = encodeURIComponent(String(serviceKey || '').trim())
+  return requestWithUrls<boolean>(
+    [
+      `/api/xtgl/sppz/hypz/${safeType}/services/${encoded}`,
+      `/api/system/huoyuan/${safeType}/services/${encoded}`,
+      `/api/system/legacy-huoyuan/${safeType}/services/${encoded}`
+    ],
+    'delete'
+  )
+}
+
+function fetchInitHypzPaperServiceConfigs(type: HypzPaperServiceType) {
+  const safeType = String(type || '')
+    .trim()
+    .toLowerCase()
+  return requestWithUrls<{ total: number; success: number; updatedAt: string }>(
+    [
+      `/api/xtgl/sppz/hypz/${safeType}/services/init`,
+      `/api/system/huoyuan/${safeType}/services/init`,
+      `/api/system/legacy-huoyuan/${safeType}/services/init`
+    ],
+    'post'
+  )
+}

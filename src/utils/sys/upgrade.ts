@@ -152,12 +152,17 @@ class VersionManager {
    * 显示升级通知
    */
   private showUpgradeNotification(message: string): void {
+    const safeMessage = message
+      .replace(/<\s*br\s*\/?\s*>/gi, '\n')
+      .replace(/<\/p>/gi, '\n')
+      .replace(/<[^>]*>/g, '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim()
     ElNotification({
       title: '系统升级公告',
-      message,
+      message: safeMessage || message,
       duration: 0,
       type: 'success',
-      dangerouslyUseHTMLString: true
     })
   }
 

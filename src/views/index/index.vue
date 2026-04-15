@@ -26,7 +26,7 @@
       :destroy-on-close="false"
       @closed="onGgClosed"
     >
-      <div class="gg-content" v-html="tcgonggao"></div>
+      <div class="gg-content">{{ tcgonggao }}</div>
 
       <template #footer>
         <div class="gg-footer">
@@ -137,6 +137,7 @@
     overflow-y: auto;
     line-height: 1.75;
     word-break: break-word;
+    white-space: pre-wrap;
   }
 
   .gg-footer {

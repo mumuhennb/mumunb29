@@ -37,10 +37,26 @@ public interface OrderClassMapper {
     <if test="fenlei != null and fenlei != ''">
       AND c.fenlei = #{fenlei}
     </if>
+    <if test="keyword != null and keyword != ''">
+      AND (
+        c.name LIKE CONCAT('%', #{keyword}, '%')
+        OR c.getnoun LIKE CONCAT('%', #{keyword}, '%')
+        OR c.noun LIKE CONCAT('%', #{keyword}, '%')
+        OR CAST(c.cid AS CHAR) LIKE CONCAT('%', #{keyword}, '%')
+      )
+    </if>
     ORDER BY c.sort ASC, c.cid DESC
+    <if test="limit != null and limit &gt; 0">
+      LIMIT #{offset}, #{limit}
+    </if>
     </script>
     """)
-  List<Map<String, Object>> selectActiveList(@Param("fenlei") String fenlei);
+  List<Map<String, Object>> selectActiveList(
+    @Param("fenlei") String fenlei,
+    @Param("keyword") String keyword,
+    @Param("offset") Integer offset,
+    @Param("limit") Integer limit
+  );
 
   @Select("""
     SELECT

@@ -2,17 +2,20 @@
   <div class="art-card p-5 h-[28.2rem] mb-5 max-sm:mb-4">
     <div class="art-card-header">
       <div class="title">
-        <h4>年度销售额</h4>
-        <p>按月份统计</p>
+        <h4>月度扣费对比</h4>
+        <p>近6个月：总扣费 vs 已完成扣费</p>
       </div>
     </div>
 
     <ArtBarChart
-      :showAxisLabel="false"
+      :showAxisLabel="true"
       :showAxisLine="false"
-      :showSplitLine="false"
+      :showSplitLine="true"
       :data="barData"
-      barWidth="26px"
+      :xAxisData="xAxisData"
+      :showLegend="true"
+      legendPosition="top"
+      barWidth="18px"
       height="calc(100% - 155px)"
     />
     <div class="flex justify-around mt-10">
@@ -22,7 +25,7 @@
         </div>
         <div>
           <p class="text-lg">¥{{ data.onlineSales.toLocaleString() }}</p>
-          <span class="text-sm">已完成金额</span>
+          <span class="text-sm">已完成扣费</span>
         </div>
       </div>
       <div class="flex-c">
@@ -31,7 +34,7 @@
         </div>
         <div>
           <p class="text-lg">¥{{ data.offlineSales.toLocaleString() }}</p>
-          <span class="text-sm">进行中金额</span>
+          <span class="text-sm">未完成扣费</span>
         </div>
       </div>
     </div>
@@ -45,5 +48,20 @@
 
   const props = defineProps<Props>()
   const data = computed(() => props.data)
-  const barData = computed(() => (Array.isArray(data.value.bars) ? data.value.bars : []))
+  const xAxisData = computed(() => {
+    const months = Array.isArray(data.value.months) ? data.value.months : []
+    if (months.length) return months
+    return ['-']
+  })
+  const barData = computed(() => {
+    const len = xAxisData.value.length || 1
+    const total = Array.isArray(data.value.totalBars) ? [...data.value.totalBars] : []
+    const completed = Array.isArray(data.value.completedBars) ? [...data.value.completedBars] : []
+    while (total.length < len) total.push(0)
+    while (completed.length < len) completed.push(0)
+    return [
+      { name: '总扣费', data: total },
+      { name: '已完成', data: completed }
+    ]
+  })
 </script>

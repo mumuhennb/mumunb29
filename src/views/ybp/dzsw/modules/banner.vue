@@ -20,7 +20,10 @@
     }"
     @click="handleBannerClick"
   >
-    <div class="flex mt-6">
+    <div class="mt-4 inline-flex items-center rounded-full bg-white/70 px-3 py-1 text-xs text-g-700">
+      {{ data.scopeLabel || '数据看板' }}
+    </div>
+    <div class="mt-3 flex flex-wrap gap-y-4">
       <div class="mr-8 pr-8 border-r border-g-400 dark:border-g-300/60">
         <p class="text-3xl">
           <ArtCountTo
@@ -54,6 +57,12 @@
         </p>
         <p class="mt-1 text-sm text-g-700">较昨日</p>
       </div>
+      <div>
+        <p class="text-3xl">
+          <ArtCountTo class="number box-title" :target="todayOrders" :duration="1500" separator="," />
+        </p>
+        <p class="mt-1 text-sm text-g-700">今日订单 · 完成率 {{ completionRateText }}</p>
+      </div>
     </div>
   </ArtBasicBanner>
 </template>
@@ -72,6 +81,8 @@
   const userInfo = computed(() => userStore.getUserInfo)
   const data = computed(() => props.data)
   const isGrowthPositive = computed(() => data.value.todaySalesChangePercent >= 0)
+  const todayOrders = computed(() => Number(data.value.todayOrders || 0))
+  const completionRateText = computed(() => `${Number(data.value.todayCompletionRate || 0).toFixed(2)}%`)
 
   const handleBannerClick = (): void => {
     // reserve

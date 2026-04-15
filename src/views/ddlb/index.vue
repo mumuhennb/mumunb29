@@ -40,6 +40,10 @@
       >
         <template #left>
           <ElSpace wrap>
+            <ElButton v-if="isMobile && !showSearchBar" type="primary" :icon="Search" @click="showSearchBar = true">
+              显示搜索
+            </ElButton>
+
             <ElDropdown v-if="isAdmin" @command="applyTaskStatus">
               <ElButton>
                 修改状态<ElIcon class="el-icon--right"><ArrowDown /></ElIcon>
@@ -131,6 +135,8 @@
                   <ElDropdownItem v-if="canFeedback(row)" command="fankui">提交反馈</ElDropdownItem>
                   <ElDropdownItem v-if="canShowLogWk(row)" command="runlog">网课日志</ElDropdownItem>
                   <ElDropdownItem v-if="canShowLog(row)" command="zhslog">智慧树日志</ElDropdownItem>
+                  <ElDropdownItem v-if="canShowYjyLog(row)" command="yjylog">易教育学习记录</ElDropdownItem>
+                  <ElDropdownItem v-if="canSwitchProject(row)" command="switchProject">切换项目</ElDropdownItem>
                   <ElDropdownItem v-if="canStop(row)" command="stop">暂停执行</ElDropdownItem>
                   <ElDropdownItem v-if="canChangePwd(row)" command="gaimi">修改密码</ElDropdownItem>
                   <ElDropdownItem v-if="isAdmin" command="duijie">对接重试</ElDropdownItem>
@@ -271,8 +277,10 @@
 </template>
 
 <script setup lang="ts">
+  import { useWindowSize } from '@vueuse/core'
   import { ArrowDown, CopyDocument, Download, RefreshRight, Search } from '@element-plus/icons-vue'
   import { ElMessage, ElMessageBox } from 'element-plus'
+  import { useUserStore } from '@/store/modules/user'
   import type { ColumnOption } from '@/types/component'
   import type { SearchFormItem } from '@/components/core/forms/art-search-bar/index.vue'
   import {
@@ -281,6 +289,7 @@
     batchSyncDdlbOrders,
     resubmitDdlbOrder,
     fetchDdlbRunLog,
+    fetchDdlbYjyStudyLog,
     fetchDdlbZhsLog,
     fetchDdlbClassOptions,
     retryDdlbDock,
@@ -290,6 +299,8 @@
     fetchDdlbOrderTrace,
     updateDdlbStatus,
     stopDdlbOrder,
+    fetchDdlbProjectOptions,
+    switchDdlbProject,
     syncDdlbOrder,
     prioritizeDdlbOrder,
     type DdlbOrderRow
@@ -299,7 +310,10 @@
   defineOptions({ name: 'DdlbIndex' })
 
   const rowActionPending = ref(false)
-  const showSearchBar = ref(false)
+  const userStore = useUserStore()
+  const showSearchBar = ref(true)
+  const { width } = useWindowSize()
+  const isMobile = computed(() => width.value <= 768)
   const list = ref<DdlbOrderRow[]>([])
   const selectedRows = ref<DdlbOrderRow[]>([])
   const classOptions = ref<Array<{ cid: number; name: string }>>([])
@@ -321,13 +335,28 @@
     kcname: '',
     school: ''
   })
-  const isAdmin = computed(() => currentUid.value === 1)
+  const roleKeys = computed(() =>
+    Array.isArray(userStore.info?.roles)
+      ? userStore.info.roles.map((item) =>
+          String(item || '')
+            .trim()
+            .toUpperCase()
+        )
+      : []
+  )
+  const isAdmin = computed(
+    () =>
+      roleKeys.value.includes('R_SUPER') ||
+      roleKeys.value.includes('R_ADMIN') ||
+      roleKeys.value.includes('SUPER') ||
+      roleKeys.value.includes('ADMIN')
+  )
   const fenleiId = computed(() => {
     const raw = route.query?.id ?? route.params?.id
     return String(raw ?? '').trim()
   })
-  const pagination = reactive({ current: 1, size: 20, total: 0 })
-  const paginationOptions = { pageSizes: [20, 50, 100, 200, 500, 1000], align: 'right' as const }
+  const pagination = reactive({ current: 1, size: 10, total: 0 })
+  const paginationOptions = { pageSizes: [10, 20, 50, 100, 200, 500, 1000], align: 'center' as const }
 
   const statusOptions = ['待处理', '处理中', '进行中', '已完成', '补刷中', '失败', '暂停中', '已取消']
   const taskStatusBatchOptions = ['待处理', '处理中', '进行中', '已完成', '补刷中', '已取消']
@@ -458,8 +487,7 @@
       label: '订单ID',
       key: 'oid',
       type: 'input',
-      hidden: !isAdmin.value,
-      props: { clearable: true, placeholder: 'OID' }
+      props: { clearable: true, placeholder: '请输入订单ID' }
     },
     {
       label: '密码',
@@ -500,14 +528,6 @@
     )
   })
 
-  const sets = {
-    fenlei_youxian: new Set([1]),
-    fenlei_feedback: new Set([1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16]),
-    fenlei_logwk: new Set([13, 1, 2, 6, 3, 5]),
-    fenlei_detail: new Set([2]),
-    fenlei_stop: new Set([1, 2, 13, 16]),
-    fenlei_changePwd: new Set([15, 11, 12, 6, 10, 1, 2, 13, 3, 14])
-  }
   const progressColors = [
     { color: '#f56c6c', percentage: 10 },
     { color: '#f88b57', percentage: 20 },
@@ -593,6 +613,14 @@
       })
   )
 
+  watch(
+    isMobile,
+    (mobile) => {
+      if (mobile) showSearchBar.value = true
+    },
+    { immediate: true }
+  )
+
   onMounted(async () => {
     await loadList(true)
     void loadClassOptions()
@@ -648,14 +676,14 @@
           : []
 
     const current = Number(payload?.current_page ?? payload?.page ?? (pagination.current || 1))
-    const size = Number(payload?.pagesize ?? payload?.size ?? (pagination.size || 20))
+    const size = Number(payload?.pagesize ?? payload?.size ?? (pagination.size || 10))
     const total = Number(payload?.count ?? payload?.total ?? (rows.length || 0))
     const uid = Number(payload?.uid ?? (currentUid.value || 0))
 
     return {
       list: rows as DdlbOrderRow[],
       current: Number.isFinite(current) && current > 0 ? current : 1,
-      size: Number.isFinite(size) && size > 0 ? size : 20,
+      size: Number.isFinite(size) && size > 0 ? size : 10,
       total: Number.isFinite(total) && total >= 0 ? total : 0,
       uid: Number.isFinite(uid) && uid > 0 ? uid : 0
     }
@@ -814,8 +842,9 @@
   async function applyDockStatus(dock: string) {
     const ids = idsFromSelected()
     if (!ids.length) return ElMessage.warning('请先选择订单')
-    await updateDdlbStatus({ a: dock, sex: ids, type: 2 })
-    ElMessage.success('批量对接状态修改成功')
+    const res = await updateDdlbStatus({ a: dock, sex: ids, type: 2 })
+    const fallback = dock === '4' ? '批量取消订单处理完成' : '批量对接状态修改成功'
+    ElMessage.success(resolveActionMessage(res, fallback))
     await loadList()
   }
 
@@ -839,20 +868,15 @@
     await loadList()
   }
 
-  function num(v: unknown) {
-    const n = Number(v)
-    return Number.isFinite(n) ? n : null
-  }
-  function inSetByFenlei(row: DdlbOrderRow, set: Set<number>) {
-    const n = num(row.fenlei)
-    return n != null && set.has(n)
-  }
-  const canYouxian = (row: DdlbOrderRow) => inSetByFenlei(row, sets.fenlei_youxian)
-  const canFeedback = (row: DdlbOrderRow) => inSetByFenlei(row, sets.fenlei_feedback)
-  const canShowLogWk = (row: DdlbOrderRow) => inSetByFenlei(row, sets.fenlei_logwk)
-  const canShowLog = (row: DdlbOrderRow) => inSetByFenlei(row, sets.fenlei_detail)
-  const canStop = (row: DdlbOrderRow) => inSetByFenlei(row, sets.fenlei_stop)
-  const canChangePwd = (row: DdlbOrderRow) => inSetByFenlei(row, sets.fenlei_changePwd)
+  const flagOn = (value: unknown) => Number(value) === 1
+  const canYouxian = (row: DdlbOrderRow) => flagOn(row.youxian)
+  const canFeedback = (row: DdlbOrderRow) => flagOn(row.fankui)
+  const canShowLogWk = (row: DdlbOrderRow) => flagOn(row.rizhi)
+  const canShowLog = (row: DdlbOrderRow) => flagOn(row.zhsrzkg)
+  const canShowYjyLog = (row: DdlbOrderRow) => flagOn(row.yjyxuexijilukg)
+  const canSwitchProject = (row: DdlbOrderRow) => flagOn(row.qiehuanxiangmu)
+  const canStop = (row: DdlbOrderRow) => flagOn(row.zanting)
+  const canChangePwd = (row: DdlbOrderRow) => flagOn(row.gaimi)
 
   async function handleRowCommand(row: DdlbOrderRow, command: string) {
     const oid = Number(row.oid)
@@ -935,6 +959,44 @@
       const res = await fetchDdlbZhsLog(oid)
       zhsLog.value = ((res as any)?.data ?? res) as Record<string, any>
       zhsLogVisible.value = true
+      return
+    }
+    if (command === 'yjylog') {
+      const res = await fetchDdlbYjyStudyLog(oid)
+      const payload = (res as any)?.data ?? res
+      const text = JSON.stringify(payload ?? {}, null, 2)
+      await ElMessageBox.alert(text, '易教育学习记录', {
+        confirmButtonText: '关闭'
+      })
+      return
+    }
+    if (command === 'switchProject') {
+      const optionsResp = await fetchDdlbProjectOptions(oid)
+      const root = (optionsResp as any)?.data ?? optionsResp
+      const options = Array.isArray(root?.data) ? root.data : Array.isArray(root) ? root : []
+      if (!Array.isArray(options) || !options.length) {
+        ElMessage.warning('当前订单暂无可切换项目')
+        return
+      }
+      const hint = options
+        .slice(0, 20)
+        .map((item) => `${String(item.value ?? '')} - ${String(item.label ?? '')}`)
+        .join('\n')
+      const { value } = await ElMessageBox.prompt(
+        `可选项目（输入 Value）：\n${hint}`,
+        '切换项目',
+        {
+          inputPlaceholder: '请输入项目 Value'
+        }
+      )
+      const nameid = String(value || '').trim()
+      if (!nameid) {
+        ElMessage.warning('项目 Value 不能为空')
+        return
+      }
+      await switchDdlbProject({ oid, nameid })
+      ElMessage.success('切换项目请求已提交')
+      await loadList()
       return
     }
     if (command === 'fankui') {
@@ -1044,7 +1106,7 @@
     query.pass = ''
     query.kcname = ''
     query.school = ''
-    pagination.size = 20
+    pagination.size = 10
     void loadList(true)
   }
   function handleRefresh() {

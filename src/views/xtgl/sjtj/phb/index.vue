@@ -5,7 +5,7 @@
       class="no-permission-result"
       icon="warning"
       title="无权限访问"
-      :sub-title="overviewPayload.forbidden_message || '仅超级管理员（UID=1）可访问该页面'"
+      :sub-title="overviewPayload.forbidden_message || '仅超级管理员（R_SUPER）可访问该页面'"
     />
 
     <template v-else>
@@ -117,7 +117,13 @@
     const uid = Number(userInfo.uid ?? userStore.getUserInfo?.userId ?? 0)
     return Number.isFinite(uid) ? uid : 0
   })
-  const canAccessPhb = computed(() => currentUid.value === 1)
+  const roleKeys = computed(() => {
+    const userInfo = (userStore.getUserInfo || {}) as Record<string, unknown>
+    const sourceRoles =
+      (Array.isArray(userInfo.roles) ? userInfo.roles : Array.isArray(userStore.info?.roles) ? userStore.info?.roles : []) || []
+    return sourceRoles.map((item) => String(item || '').trim().toUpperCase())
+  })
+  const canAccessPhb = computed(() => roleKeys.value.includes('R_SUPER') || roleKeys.value.includes('SUPER'))
 
   const activeCards = computed<PhbRankCard[]>(() => {
     if (activeBoard.value === 'weekly') {
@@ -134,7 +140,7 @@
       overviewPayload.value = {
         ...emptyPayload,
         forbidden: true,
-        forbidden_message: '仅超级管理员（UID=1）可访问该页面'
+        forbidden_message: '仅超级管理员（R_SUPER）可访问该页面'
       }
       return
     }
@@ -212,7 +218,7 @@
       return '未登录或登录已过期，请重新登录'
     }
     if (error.code === 403) {
-      return '仅超级管理员（UID=1）可访问该页面'
+      return '仅超级管理员（R_SUPER）可访问该页面'
     }
     if (error.code === 404) {
       return '接口不存在，请确认后端已部署 xtgl/sjtj/phb 模块'

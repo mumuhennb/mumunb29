@@ -65,6 +65,7 @@ public class LjxdServiceImpl implements LjxdService {
   private static final long ZHIYA_CACHE_TTL_MS = 30_000L;
   private static final long FENLEI_CACHE_TTL_MS = 300_000L;
   private static final int QUERY_BATCH_PARALLEL = 6;
+  private static final int COMMON_CLASS_MAX = 100;
   private static final int AI_MAX_LEN = 20_000;
   private static final int AI_TIMEOUT_SECONDS = 30;
   private static final String AUTO_DETECT_SCHOOL = "自动识别";
@@ -131,8 +132,10 @@ public class LjxdServiceImpl implements LjxdService {
       return LegacyResult.fail("用户不存在");
     }
     String fenlei = request == null ? null : normalizeFenlei(request.getId());
-    classListCache.clear();
-    return LegacyResult.ok("获取成功", loadClassList(user, fenlei));
+    String keyword = request == null ? null : normalizeKeyword(request.getKeyword());
+    int page = request == null ? 1 : normalizePage(request.getPage());
+    int size = request == null ? 0 : normalizeSize(request.getSize());
+    return LegacyResult.ok("获取成功", loadClassList(user, fenlei, keyword, page, size));
   }
 
   @Override
@@ -150,8 +153,25 @@ public class LjxdServiceImpl implements LjxdService {
     if (user == null) {
       return LegacyResult.fail("用户不存在");
     }
-    classListCache.clear();
-    return LegacyResult.ok("获取成功", loadClassList(user, null));
+    return LegacyResult.ok("获取成功", loadClassList(user, null, null, 1, 0));
+  }
+
+  @Override
+  public LegacyResult getCommonClassList(Integer uid, Integer limit) {
+    Map<String, Object> user = getUser(uid);
+    if (user == null) {
+      return LegacyResult.fail("用户不存在");
+    }
+    int safeLimit = COMMON_CLASS_MAX;
+    if (limit != null && limit > 0) {
+      safeLimit = Math.min(Math.max(limit, 1), COMMON_CLASS_MAX);
+    }
+
+    List<Map<String, Object>> raw = tradeMapper.selectTopClassByUser(uid, safeLimit);
+    if (raw == null || raw.isEmpty()) {
+      return LegacyResult.ok("暂无常用项目", Collections.emptyList());
+    }
+    return LegacyResult.ok("获取成功", buildClassListView(user, raw));
   }
 
   @Override
@@ -603,20 +623,49 @@ public class LjxdServiceImpl implements LjxdService {
     return list;
   }
 
-  private List<Map<String, Object>> loadClassList(Map<String, Object> user, String fenlei) {
+  private List<Map<String, Object>> loadClassList(
+    Map<String, Object> user,
+    String fenlei,
+    String keyword,
+    int page,
+    int size
+  ) {
     int uid = OrderValueUtils.intVal(user.get("uid"));
     BigDecimal addprice = defaultRate(user.get("addprice"));
-    String key = uid + "|" + addprice.toPlainString() + "|" + (fenlei == null ? "all" : fenlei);
+    int safePage = Math.max(1, page);
+    int safeSize = Math.max(0, Math.min(size, 300));
+    Integer limit = safeSize > 0 ? safeSize : null;
+    Integer offset = safeSize > 0 ? (safePage - 1) * safeSize : null;
+    String safeKeyword = normalizeKeyword(keyword);
+    String key =
+      uid + "|" + addprice.toPlainString() + "|" + (fenlei == null ? "all" : fenlei) + "|" + (safeKeyword == null ? "" : safeKeyword) + "|" + safePage + "|" + safeSize;
 
     CacheBox<List<Map<String, Object>>> cache = classListCache.get(key);
     if (cache != null && !cache.expired()) return cache.value();
 
+    List<Map<String, Object>> sourceRows = classMapper.selectActiveList(fenlei, safeKeyword, offset, limit);
+    List<Map<String, Object>> list = buildClassListView(user, sourceRows);
+
+    classListCache.put(key, new CacheBox<>(list, System.currentTimeMillis() + CLASS_CACHE_TTL_MS));
+    return list;
+  }
+
+  private List<Map<String, Object>> buildClassListView(
+    Map<String, Object> user,
+    List<Map<String, Object>> sourceRows
+  ) {
+    if (sourceRows == null || sourceRows.isEmpty()) return Collections.emptyList();
+
+    int uid = OrderValueUtils.intVal(user.get("uid"));
+    BigDecimal addprice = defaultRate(user.get("addprice"));
     Map<Integer, Map<String, Object>> mjMap = loadMijiaMap(uid);
     Map<Integer, BigDecimal> zhiyaMap = loadZhiyaDiscountMap(uid);
     Set<Integer> favorites = loadFavoriteCidSet(uid);
+
     List<Map<String, Object>> list = new ArrayList<>();
-    for (Map<String, Object> row : classMapper.selectActiveList(fenlei)) {
+    for (Map<String, Object> row : sourceRows) {
       int cid = OrderValueUtils.intVal(row.get("cid"));
+      if (cid <= 0) continue;
       BigDecimal zhiyaDiscount = pickZhiyaDiscount(zhiyaMap, row);
       PriceDecision decision = decidePrice(row, addprice, mjMap.get(cid), zhiyaDiscount);
       BigDecimal price = decision.price();
@@ -647,10 +696,12 @@ public class LjxdServiceImpl implements LjxdService {
       out.put("anquanmoshikg", OrderValueUtils.intVal(row.get("anquanmoshikg")));
       out.put("zhsrzkg", OrderValueUtils.intVal(row.get("zhsrzkg")));
       out.put("favorite", favorites.contains(cid) ? 1 : 0);
+      int orderCount = OrderValueUtils.intVal(row.get("orderCount"));
+      if (orderCount > 0) {
+        out.put("orderCount", orderCount);
+      }
       list.add(out);
     }
-
-    classListCache.put(key, new CacheBox<>(list, System.currentTimeMillis() + CLASS_CACHE_TTL_MS));
     return list;
   }
 
@@ -692,6 +743,21 @@ public class LjxdServiceImpl implements LjxdService {
   private String normalizeFenlei(String raw) {
     String value = OrderValueUtils.str(raw);
     return value.isEmpty() ? null : value;
+  }
+
+  private String normalizeKeyword(String raw) {
+    String value = toSingleSpaces(raw);
+    return value.isEmpty() ? null : value;
+  }
+
+  private int normalizePage(Integer raw) {
+    if (raw == null || raw <= 0) return 1;
+    return raw;
+  }
+
+  private int normalizeSize(Integer raw) {
+    if (raw == null || raw <= 0) return 0;
+    return Math.min(raw, 300);
   }
 
   private List<String> splitLines(String raw) {

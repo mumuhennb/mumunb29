@@ -1,10 +1,19 @@
 package com.qingka.minimal.zxcz.publicshop.dto;
 
 public class PublicShopOrderActionReq {
+  private String shopToken;
   private String code;
   private String yqm;
   private Integer uid;
   private Integer oid;
+
+  public String getShopToken() {
+    return shopToken;
+  }
+
+  public void setShopToken(String shopToken) {
+    this.shopToken = shopToken;
+  }
 
   public String getCode() {
     return code;
@@ -38,4 +47,3 @@ public class PublicShopOrderActionReq {
     this.oid = oid;
   }
 }
-

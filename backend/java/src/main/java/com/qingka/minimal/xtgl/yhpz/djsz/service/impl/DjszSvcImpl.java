@@ -14,7 +14,6 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -183,7 +182,7 @@ public class DjszSvcImpl implements DjszSvc {
     if (uid == null || uid <= 0) {
       throw new DjszBizEx(401, "Unauthorized");
     }
-    if (!Objects.equals(uid, 1)) {
+    if (!djszMap.hasSuperRole(uid)) {
       throw new DjszBizEx(403, "No permission");
     }
   }

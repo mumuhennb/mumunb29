@@ -83,7 +83,7 @@
       ecommerceData.value = await getDzswZb()
     } catch (error) {
       console.error('[Dzsw] request failed:', error)
-      ElMessage.error('电子水务看板数据加载失败')
+      ElMessage.error('订单看板数据加载失败')
       ecommerceData.value = createEmptyDzswData()
     }
   }

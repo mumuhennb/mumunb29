@@ -14,6 +14,7 @@ public interface HypzSvc {
     int size,
     String keyword,
     String pt,
+    String bizCategory,
     String status
   );
 
@@ -26,4 +27,28 @@ public interface HypzSvc {
   boolean deleteBatch(Integer currentUid, List<Integer> ids);
 
   boolean deleteOne(Integer currentUid, Integer hid);
+
+  List<Map<String, Object>> listYylwServiceConfigs(Integer currentUid);
+
+  boolean saveYylwServiceConfig(Integer currentUid, Map<String, Object> payload);
+
+  boolean deleteYylwServiceConfig(Integer currentUid, String serviceKey);
+
+  Map<String, Object> initYylwServiceConfigs(Integer currentUid);
+
+  List<Map<String, Object>> listZwlwServiceConfigs(Integer currentUid);
+
+  boolean saveZwlwServiceConfig(Integer currentUid, Map<String, Object> payload);
+
+  boolean deleteZwlwServiceConfig(Integer currentUid, String serviceKey);
+
+  Map<String, Object> initZwlwServiceConfigs(Integer currentUid);
+
+  List<Map<String, Object>> listAdzsServiceConfigs(Integer currentUid);
+
+  boolean saveAdzsServiceConfig(Integer currentUid, Map<String, Object> payload);
+
+  boolean deleteAdzsServiceConfig(Integer currentUid, String serviceKey);
+
+  Map<String, Object> initAdzsServiceConfigs(Integer currentUid);
 }

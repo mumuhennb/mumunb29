@@ -1,18 +1,5 @@
 ﻿<template>
   <div class="wzsz-page" v-loading="loading">
-    <ElCard shadow="never" class="toolbar-card">
-      <div class="toolbar-wrap">
-        <div>
-          <h2 class="toolbar-title">网站设置</h2>
-        </div>
-
-        <ElSpace wrap>
-          <ElButton :loading="loading" @click="loadSettings">刷新</ElButton>
-          <ElButton type="primary" :loading="saving" @click="handleSave">保存设置</ElButton>
-        </ElSpace>
-      </div>
-    </ElCard>
-
     <ElCard shadow="never" class="content-card">
       <ElTabs v-model="activeTab">
         <ElTabPane label="网站配置" name="site">
@@ -88,6 +75,22 @@
                 <span>后台开户</span>
                 <ElSwitch v-model="form.user_htkh" />
               </div>
+              <div class="switch-item">
+                <span>顶级用户是否可平开</span>
+                <ElSwitch v-model="form.agent_flat_open_enabled" />
+              </div>
+              <div class="switch-item">
+                <span>注册是否需要验证码</span>
+                <ElSwitch v-model="form.register_need_vercode" />
+              </div>
+              <div class="switch-item">
+                <span>登录滑块验证开关</span>
+                <ElSwitch v-model="form.login_slider_verify_enabled" />
+              </div>
+              <div class="switch-item">
+                <span>数字验证码开关</span>
+                <ElSwitch v-model="form.login_digit_verify_enabled" />
+              </div>
             </div>
 
             <ElRow :gutter="16">
@@ -100,6 +103,67 @@
                     :precision="2"
                     controls-position="right"
                     placeholder="请输入开通价"
+                  />
+                </ElFormItem>
+              </ElCol>
+              <ElCol :xs="24" :md="12">
+                <ElFormItem label="顶级用户 addprice">
+                  <ElInputNumber
+                    v-model="form.agent_top_addprice"
+                    class="w-full"
+                    :min="0"
+                    :precision="2"
+                    controls-position="right"
+                    placeholder="请输入顶级用户 addprice"
+                  />
+                </ElFormItem>
+              </ElCol>
+              <ElCol :xs="24" :md="12">
+                <ElFormItem label="平开额外扣费">
+                  <ElInputNumber
+                    v-model="form.agent_flat_open_extra_fee"
+                    class="w-full"
+                    :min="0"
+                    :precision="2"
+                    controls-position="right"
+                    placeholder="请输入平开额外扣费"
+                  />
+                </ElFormItem>
+              </ElCol>
+              <ElCol :xs="24" :md="12">
+                <ElFormItem label="开通 APIKey 最低限额">
+                  <ElInputNumber
+                    v-model="form.apikeyzd"
+                    class="w-full"
+                    :min="0"
+                    :precision="2"
+                    controls-position="right"
+                    placeholder="例如 300，达到则免费开通"
+                  />
+                </ElFormItem>
+              </ElCol>
+              <ElCol :xs="24" :md="12">
+                <ElFormItem label="开通费用">
+                  <ElInputNumber
+                    v-model="form.apikeyfy"
+                    class="w-full"
+                    :min="0"
+                    :precision="2"
+                    controls-position="right"
+                    placeholder="例如 10，余额不足阈值时扣费"
+                  />
+                </ElFormItem>
+              </ElCol>
+              <ElCol :xs="24" :md="12">
+                <ElFormItem label="同一 IP 当天注册次数">
+                  <ElInputNumber
+                    v-model="form.register_ip_day_limit"
+                    class="w-full"
+                    :min="0"
+                    :step="1"
+                    :precision="0"
+                    controls-position="right"
+                    placeholder="请输入同一 IP 当天注册次数"
                   />
                 </ElFormItem>
               </ElCol>
@@ -264,20 +328,329 @@
                   />
                 </ElFormItem>
               </ElCol>
+              <ElCol :xs="24">
+                <ElFormItem label="商城令牌密钥（public_shop_token_secret）">
+                  <ElInput
+                    v-model.trim="form.public_shop_token_secret"
+                    type="password"
+                    show-password
+                    placeholder="至少 16 位，建议 32 位以上随机字符串"
+                  >
+                    <template #append>
+                      <ElButton @click="generateShopTokenSecret">生成新密钥</ElButton>
+                    </template>
+                  </ElInput>
+                  <div class="hint-text">
+                    用于签发游客 shop_token/query_token。修改密钥后，已发放令牌会立即失效。
+                  </div>
+                </ElFormItem>
+              </ElCol>
+              <ElCol :xs="24" :md="12">
+                <ElFormItem label="shop_token 有效期（秒）">
+                  <ElInputNumber
+                    v-model="form.public_shop_token_ttl_sec"
+                    class="w-full"
+                    :min="600"
+                    :step="300"
+                    :precision="0"
+                    controls-position="right"
+                  />
+                  <div class="hint-text">
+                    建议 1800-7200 秒，当前约 {{ formatSeconds(form.public_shop_token_ttl_sec) }}
+                  </div>
+                </ElFormItem>
+              </ElCol>
+              <ElCol :xs="24" :md="12">
+                <ElFormItem label="query_token 有效期（秒）">
+                  <ElInputNumber
+                    v-model="form.public_query_token_ttl_sec"
+                    class="w-full"
+                    :min="1800"
+                    :step="600"
+                    :precision="0"
+                    controls-position="right"
+                  />
+                  <div class="hint-text">
+                    建议 86400-259200 秒，当前约
+                    {{ formatSeconds(form.public_query_token_ttl_sec) }}
+                  </div>
+                  <div class="hint-text">
+                    <ElButton text type="primary" @click="resetTokenTtlDefaults"
+                      >恢复推荐值（2小时 / 3天）</ElButton
+                    >
+                  </div>
+                </ElFormItem>
+              </ElCol>
             </ElRow>
           </ElForm>
         </ElTabPane>
 
         <ElTabPane label="AI 配置" name="ai">
           <ElForm label-position="top">
+            <div class="switch-grid">
+              <div class="switch-item">
+                <span class="label-with-tip">
+                  AI客服
+                  <ElTooltip content="开启后，普通用户发消息可触发AI自动回复" placement="top">
+                    <ElIcon class="label-tip-icon"><QuestionFilled /></ElIcon>
+                  </ElTooltip>
+                </span>
+                <ElSwitch v-model="form.ai_kefu_kg" />
+              </div>
+              <div class="switch-item">
+                <span class="label-with-tip">
+                  自动恢复
+                  <ElTooltip
+                    content="开启：人工接管后，用户再次发言会恢复AI。关闭：需人工持续处理。"
+                    placement="top"
+                  >
+                    <ElIcon class="label-tip-icon"><QuestionFilled /></ElIcon>
+                  </ElTooltip>
+                </span>
+                <ElSwitch v-model="form.ai_auto_resume_kg" />
+              </div>
+            </div>
+
             <ElRow :gutter="16">
               <ElCol :xs="24" :md="12">
-                <ElFormItem label="DeepSeek Key (ai_deepseek)">
+                <ElFormItem>
+                  <template #label>
+                    <span class="label-with-tip">
+                      供应商
+                      <ElTooltip content="选择AI平台：DeepSeek / 豆包 / 自定义" placement="top">
+                        <ElIcon class="label-tip-icon"><QuestionFilled /></ElIcon>
+                      </ElTooltip>
+                    </span>
+                  </template>
+                  <ElSelect v-model="form.ai_provider" class="w-full">
+                    <ElOption label="DeepSeek" value="deepseek" />
+                    <ElOption label="豆包" value="doubao" />
+                    <ElOption label="自定义" value="custom" />
+                  </ElSelect>
+                </ElFormItem>
+              </ElCol>
+              <ElCol :xs="24" :md="12">
+                <ElFormItem>
+                  <template #label>
+                    <span class="label-with-tip">
+                      通用模型
+                      <ElTooltip content="填写后优先使用此模型，不填则用平台模型" placement="top">
+                        <ElIcon class="label-tip-icon"><QuestionFilled /></ElIcon>
+                      </ElTooltip>
+                    </span>
+                  </template>
+                  <ElInput v-model.trim="form.ai_model" placeholder="可留空" />
+                </ElFormItem>
+              </ElCol>
+              <ElCol :xs="24" :md="12">
+                <ElFormItem>
+                  <template #label>
+                    <span class="label-with-tip">
+                      DeepSeek密钥
+                      <ElTooltip content="配置键 ai_deepseek，填写平台API Key" placement="top">
+                        <ElIcon class="label-tip-icon"><QuestionFilled /></ElIcon>
+                      </ElTooltip>
+                    </span>
+                  </template>
+                  <ElInput v-model.trim="form.ai_deepseek" placeholder="请输入密钥" />
+                </ElFormItem>
+              </ElCol>
+              <ElCol :xs="24" :md="12">
+                <ElFormItem>
+                  <template #label>
+                    <span class="label-with-tip">
+                      豆包密钥
+                      <ElTooltip content="配置键 ai_doubao，填写豆包/Ark API Key" placement="top">
+                        <ElIcon class="label-tip-icon"><QuestionFilled /></ElIcon>
+                      </ElTooltip>
+                    </span>
+                  </template>
+                  <ElInput v-model.trim="form.ai_doubao" placeholder="请输入密钥" />
+                </ElFormItem>
+              </ElCol>
+              <ElCol :xs="24" :md="12">
+                <ElFormItem>
+                  <template #label>
+                    <span class="label-with-tip">
+                      DeepSeek模型
+                      <ElTooltip
+                        content="配置键 ai_deepseek_model，例如 deepseek-chat"
+                        placement="top"
+                      >
+                        <ElIcon class="label-tip-icon"><QuestionFilled /></ElIcon>
+                      </ElTooltip>
+                    </span>
+                  </template>
+                  <ElInput v-model.trim="form.ai_deepseek_model" placeholder="例如 deepseek-chat" />
+                </ElFormItem>
+              </ElCol>
+              <ElCol :xs="24" :md="12">
+                <ElFormItem>
+                  <template #label>
+                    <span class="label-with-tip">
+                      豆包模型
+                      <ElTooltip
+                        content="配置键 ai_doubao_model，例如 doubao-seed-1-6-250615"
+                        placement="top"
+                      >
+                        <ElIcon class="label-tip-icon"><QuestionFilled /></ElIcon>
+                      </ElTooltip>
+                    </span>
+                  </template>
                   <ElInput
-                    v-model.trim="form.ai_deepseek"
+                    v-model.trim="form.ai_doubao_model"
+                    placeholder="例如 doubao-seed-1-6-250615"
+                  />
+                </ElFormItem>
+              </ElCol>
+              <ElCol :xs="24" :md="12">
+                <ElFormItem>
+                  <template #label>
+                    <span class="label-with-tip">
+                      DeepSeek地址
+                      <ElTooltip
+                        content="配置键 ai_deepseek_base_url，例如 https://api.deepseek.com/v1"
+                        placement="top"
+                      >
+                        <ElIcon class="label-tip-icon"><QuestionFilled /></ElIcon>
+                      </ElTooltip>
+                    </span>
+                  </template>
+                  <ElInput v-model.trim="form.ai_deepseek_base_url" placeholder="请输入地址" />
+                </ElFormItem>
+              </ElCol>
+              <ElCol :xs="24" :md="12">
+                <ElFormItem>
+                  <template #label>
+                    <span class="label-with-tip">
+                      豆包地址
+                      <ElTooltip
+                        content="配置键 ai_doubao_base_url，例如 https://ark.cn-beijing.volces.com"
+                        placement="top"
+                      >
+                        <ElIcon class="label-tip-icon"><QuestionFilled /></ElIcon>
+                      </ElTooltip>
+                    </span>
+                  </template>
+                  <ElInput v-model.trim="form.ai_doubao_base_url" placeholder="请输入地址" />
+                </ElFormItem>
+              </ElCol>
+              <ElCol :xs="24" :md="12">
+                <ElFormItem>
+                  <template #label>
+                    <span class="label-with-tip">
+                      直连地址
+                      <ElTooltip
+                        content="配置键 ai_chat_api_url，填完整接口地址后优先使用"
+                        placement="top"
+                      >
+                        <ElIcon class="label-tip-icon"><QuestionFilled /></ElIcon>
+                      </ElTooltip>
+                    </span>
+                  </template>
+                  <ElInput v-model.trim="form.ai_chat_api_url" placeholder="可留空" />
+                </ElFormItem>
+              </ElCol>
+              <ElCol :xs="24" :md="12">
+                <ElFormItem>
+                  <template #label>
+                    <span class="label-with-tip">
+                      请求路径
+                      <ElTooltip
+                        content="配置键 ai_chat_path，会和上方地址拼接。DeepSeek默认 /chat/completions，豆包默认 /api/v3/chat/completions"
+                        placement="top"
+                      >
+                        <ElIcon class="label-tip-icon"><QuestionFilled /></ElIcon>
+                      </ElTooltip>
+                    </span>
+                  </template>
+                  <ElInput v-model.trim="form.ai_chat_path" placeholder="例如 /chat/completions" />
+                </ElFormItem>
+              </ElCol>
+              <ElCol :xs="24" :md="12">
+                <ElFormItem>
+                  <template #label>
+                    <span class="label-with-tip">
+                      超时秒数
+                      <ElTooltip
+                        content="配置键 ai_deepseek_timeout，建议 20~60 秒"
+                        placement="top"
+                      >
+                        <ElIcon class="label-tip-icon"><QuestionFilled /></ElIcon>
+                      </ElTooltip>
+                    </span>
+                  </template>
+                  <ElInputNumber
+                    v-model="form.ai_deepseek_timeout"
+                    class="w-full"
+                    :min="8"
+                    :max="120"
+                    :precision="0"
+                    controls-position="right"
+                  />
+                </ElFormItem>
+              </ElCol>
+              <ElCol :xs="24" :md="12">
+                <ElFormItem>
+                  <template #label>
+                    <span class="label-with-tip">
+                      缓存秒数
+                      <ElTooltip
+                        content="配置键 ai_deepseek_cache_time，建议保持 600 秒"
+                        placement="top"
+                      >
+                        <ElIcon class="label-tip-icon"><QuestionFilled /></ElIcon>
+                      </ElTooltip>
+                    </span>
+                  </template>
+                  <ElInputNumber
+                    v-model="form.ai_deepseek_cache_time"
+                    class="w-full"
+                    :min="60"
+                    :max="86400"
+                    :precision="0"
+                    controls-position="right"
+                  />
+                </ElFormItem>
+              </ElCol>
+              <ElCol :xs="24" :md="12">
+                <ElFormItem>
+                  <template #label>
+                    <span class="label-with-tip">
+                      每条扣费
+                      <ElTooltip content="配置键 ai_chat_fee，单位为余额金额" placement="top">
+                        <ElIcon class="label-tip-icon"><QuestionFilled /></ElIcon>
+                      </ElTooltip>
+                    </span>
+                  </template>
+                  <ElInputNumber
+                    v-model="form.ai_chat_fee"
+                    class="w-full"
+                    :min="0"
+                    :precision="2"
+                    controls-position="right"
+                    placeholder="请输入 AI 聊天扣费"
+                  />
+                </ElFormItem>
+              </ElCol>
+              <ElCol :xs="24">
+                <ElFormItem>
+                  <template #label>
+                    <span class="label-with-tip">
+                      提示词
+                      <ElTooltip
+                        content="配置键 ai_kefu_prompt，控制AI回复风格和边界"
+                        placement="top"
+                      >
+                        <ElIcon class="label-tip-icon"><QuestionFilled /></ElIcon>
+                      </ElTooltip>
+                    </span>
+                  </template>
+                  <ElInput
+                    v-model="form.ai_kefu_prompt"
                     type="textarea"
                     :rows="4"
-                    placeholder="请输入 DeepSeek Key"
+                    placeholder="可留空，留空使用默认提示词"
                   />
                 </ElFormItem>
               </ElCol>
@@ -422,6 +795,40 @@
                     />
                   </ElFormItem>
                 </ElCol>
+                <ElCol :xs="24" :md="8">
+                  <ElFormItem label="活动赠送策略">
+                    <ElSelect
+                      v-model="form.epay_zs_hd_mode"
+                      class="w-full"
+                      placeholder="请选择赠送策略"
+                    >
+                      <ElOption label="区间随机（按最小/最大比例）" value="random" />
+                      <ElOption label="固定比例（按固定比例）" value="fixed" />
+                    </ElSelect>
+                  </ElFormItem>
+                </ElCol>
+                <ElCol :xs="24" :md="8" v-if="form.epay_zs_hd_mode === 'fixed'">
+                  <ElFormItem label="固定赠送比例(%)">
+                    <ElInputNumber
+                      v-model="form.epay_zs_hd_fixed_percent"
+                      class="w-full"
+                      :min="0"
+                      :precision="2"
+                      controls-position="right"
+                    />
+                  </ElFormItem>
+                </ElCol>
+                <ElCol :xs="24" :md="8">
+                  <ElFormItem label="活动赠送封顶(积分，0=不封顶)">
+                    <ElInputNumber
+                      v-model="form.epay_zs_hd_bonus_cap"
+                      class="w-full"
+                      :min="0"
+                      :precision="2"
+                      controls-position="right"
+                    />
+                  </ElFormItem>
+                </ElCol>
               </ElRow>
             </ElForm>
 
@@ -494,11 +901,16 @@
           </div>
         </ElTabPane>
       </ElTabs>
+
+      <div class="save-footer">
+        <ElButton type="primary" :loading="saving" @click="handleSave">保存</ElButton>
+      </div>
     </ElCard>
   </div>
 </template>
 
 <script setup lang="ts">
+  import { QuestionFilled } from '@element-plus/icons-vue'
   import { ElMessage } from 'element-plus'
   import {
     fetchWzszSettings,
@@ -506,6 +918,7 @@
     type WzszSettingsMap,
     type WzszSettingsSavePayload
   } from '@/api/xtgl/jcpz/wzszapi'
+  import { useCfpzStore } from '@/store/modules/cfpz'
   import { isHttpError } from '@/utils/http/error'
 
   defineOptions({ name: 'Wzsz' })
@@ -526,8 +939,28 @@
     tcgonggao: string
     tcggkg: boolean
     ai_deepseek: string
+    ai_provider: string
+    ai_model: string
+    ai_doubao: string
+    ai_doubao_model: string
+    ai_doubao_base_url: string
+    ai_chat_api_url: string
+    ai_chat_path: string
+    ai_kefu_kg: boolean
+    ai_auto_resume_kg: boolean
+    ai_chat_fee: number
+    ai_deepseek_model: string
+    ai_deepseek_base_url: string
+    ai_deepseek_timeout: number
+    ai_deepseek_cache_time: number
+    ai_kefu_prompt: string
     tongzhidizhi: string
     user_ktmoney: number
+    agent_top_addprice: number
+    agent_flat_open_extra_fee: number
+    apikeyzd: number
+    apikeyfy: number
+    register_ip_day_limit: number
     epay_api: string
     epay_pid: string
     epay_key: string
@@ -544,12 +977,22 @@
     epay_zs_hdmoney: number
     epay_zs_hdzs_min: number
     epay_zs_hdzs_max: number
+    epay_zs_hd_mode: 'random' | 'fixed'
+    epay_zs_hd_fixed_percent: number
+    epay_zs_hd_bonus_cap: number
     online_zdye: number
     online_txsxf: number
+    public_shop_token_secret: string
+    public_shop_token_ttl_sec: number
+    public_query_token_ttl_sec: number
     sykg: boolean
     sjqykg: boolean
     user_yqzc: boolean
     user_htkh: boolean
+    agent_flat_open_enabled: boolean
+    register_need_vercode: boolean
+    login_slider_verify_enabled: boolean
+    login_digit_verify_enabled: boolean
     is_qqpay: boolean
     is_wxpay: boolean
     is_alipay: boolean
@@ -569,6 +1012,7 @@
 
   const loading = ref(false)
   const saving = ref(false)
+  const cfpzStore = useCfpzStore()
   const activeTab = ref('site')
   const prettyJson = ref(false)
   const giftRules = ref<GiftRule[]>([])
@@ -583,8 +1027,28 @@
     tcgonggao: '',
     tcggkg: true,
     ai_deepseek: '',
+    ai_provider: 'deepseek',
+    ai_model: '',
+    ai_doubao: '',
+    ai_doubao_model: '',
+    ai_doubao_base_url: 'https://ark.cn-beijing.volces.com',
+    ai_chat_api_url: '',
+    ai_chat_path: '/chat/completions',
+    ai_kefu_kg: false,
+    ai_auto_resume_kg: true,
+    ai_chat_fee: 0,
+    ai_deepseek_model: 'deepseek-chat',
+    ai_deepseek_base_url: 'https://api.deepseek.com/v1',
+    ai_deepseek_timeout: 20,
+    ai_deepseek_cache_time: 600,
+    ai_kefu_prompt: '',
     tongzhidizhi: '',
     user_ktmoney: 0,
+    agent_top_addprice: 0,
+    agent_flat_open_extra_fee: 0,
+    apikeyzd: 300,
+    apikeyfy: 10,
+    register_ip_day_limit: 1,
     epay_api: '',
     epay_pid: '',
     epay_key: '',
@@ -601,12 +1065,22 @@
     epay_zs_hdmoney: 50,
     epay_zs_hdzs_min: 20,
     epay_zs_hdzs_max: 40,
+    epay_zs_hd_mode: 'random',
+    epay_zs_hd_fixed_percent: 20,
+    epay_zs_hd_bonus_cap: 0,
     online_zdye: 10,
     online_txsxf: 0,
+    public_shop_token_secret: '',
+    public_shop_token_ttl_sec: 7200,
+    public_query_token_ttl_sec: 259200,
     sykg: true,
     sjqykg: false,
     user_yqzc: true,
     user_htkh: true,
+    agent_flat_open_enabled: false,
+    register_need_vercode: true,
+    login_slider_verify_enabled: true,
+    login_digit_verify_enabled: false,
     is_qqpay: false,
     is_wxpay: true,
     is_alipay: true,
@@ -648,6 +1122,11 @@
     return num
   }
 
+  const normalizeInt = (value: unknown, defaultValue = 0, minValue = 0) => {
+    const num = Math.trunc(normalizeNumber(value, defaultValue))
+    return Math.max(num, minValue)
+  }
+
   const toBool = (value: string | undefined, defaultValue: boolean) => {
     if (value === undefined || value === null || value === '') {
       return defaultValue
@@ -679,6 +1158,40 @@
 
   const buildRange = (min: number, max: number, suffix = '') => {
     return `${normalizeNumber(min)}${suffix}-${normalizeNumber(max)}${suffix}`
+  }
+
+  const createRandomSecret = (byteSize = 32) => {
+    const size = normalizeInt(byteSize, 32, 16)
+    if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
+      const bytes = new Uint8Array(size)
+      window.crypto.getRandomValues(bytes)
+      return Array.from(bytes, (item) => item.toString(16).padStart(2, '0')).join('')
+    }
+    return Array.from({ length: size * 2 }, () => Math.floor(Math.random() * 16).toString(16)).join(
+      ''
+    )
+  }
+
+  const generateShopTokenSecret = () => {
+    form.public_shop_token_secret = createRandomSecret(32)
+    ElMessage.success('已生成新的商城令牌密钥')
+  }
+
+  const resetTokenTtlDefaults = () => {
+    form.public_shop_token_ttl_sec = 7200
+    form.public_query_token_ttl_sec = 259200
+    ElMessage.success('已恢复推荐有效期')
+  }
+
+  const formatSeconds = (seconds: number) => {
+    const safe = normalizeInt(seconds, 0, 0)
+    if (!safe) return '0秒'
+    const days = Math.floor(safe / 86400)
+    const hours = Math.floor((safe % 86400) / 3600)
+    const mins = Math.floor((safe % 3600) / 60)
+    if (days > 0) return `${days}天${hours}小时`
+    if (hours > 0) return `${hours}小时${mins}分钟`
+    return `${mins}分钟`
   }
 
   const parseGiftRules = (raw: string) => {
@@ -718,8 +1231,28 @@
     form.tcgonggao = data.tcgonggao || ''
     form.tcggkg = toBool(data.tcggkg, true)
     form.ai_deepseek = data.ai_deepseek || ''
+    form.ai_provider = data.ai_provider || 'deepseek'
+    form.ai_model = data.ai_model || ''
+    form.ai_doubao = data.ai_doubao || ''
+    form.ai_doubao_model = data.ai_doubao_model || ''
+    form.ai_doubao_base_url = data.ai_doubao_base_url || 'https://ark.cn-beijing.volces.com'
+    form.ai_chat_api_url = data.ai_chat_api_url || ''
+    form.ai_chat_path = data.ai_chat_path || '/chat/completions'
+    form.ai_kefu_kg = toBool(data.ai_kefu_kg, false)
+    form.ai_auto_resume_kg = toBool(data.ai_auto_resume_kg, true)
+    form.ai_chat_fee = normalizeNumber(data.ai_chat_fee)
+    form.ai_deepseek_model = data.ai_deepseek_model || 'deepseek-chat'
+    form.ai_deepseek_base_url = data.ai_deepseek_base_url || 'https://api.deepseek.com/v1'
+    form.ai_deepseek_timeout = normalizeNumber(data.ai_deepseek_timeout, 20)
+    form.ai_deepseek_cache_time = normalizeNumber(data.ai_deepseek_cache_time, 600)
+    form.ai_kefu_prompt = data.ai_kefu_prompt || ''
     form.tongzhidizhi = data.tongzhidizhi || ''
     form.user_ktmoney = normalizeNumber(data.user_ktmoney)
+    form.agent_top_addprice = normalizeNumber(data.agent_top_addprice)
+    form.agent_flat_open_extra_fee = normalizeNumber(data.agent_flat_open_extra_fee)
+    form.apikeyzd = normalizeNumber(data.apikeyzd, 300)
+    form.apikeyfy = normalizeNumber(data.apikeyfy, 10)
+    form.register_ip_day_limit = normalizeNumber(data.register_ip_day_limit, 1)
     form.epay_api = data.epay_api || ''
     form.epay_pid = data.epay_pid || ''
     form.epay_key = data.epay_key || ''
@@ -734,6 +1267,9 @@
     form.epay_zs_hdmoney = normalizeNumber(data.epay_zs_hdmoney, 50)
     form.online_zdye = normalizeNumber(data.online_zdye ?? data.shop_unlock_min_balance, 10)
     form.online_txsxf = normalizeNumber(data.online_txsxf ?? data.withdraw_fee_rate, 0)
+    form.public_shop_token_secret = String(data.public_shop_token_secret || '').trim()
+    form.public_shop_token_ttl_sec = normalizeInt(data.public_shop_token_ttl_sec, 7200, 600)
+    form.public_query_token_ttl_sec = normalizeInt(data.public_query_token_ttl_sec, 259200, 1800)
 
     const qiandaoRange = parseRange(data.qiandao_zs || '', false)
     form.qiandao_zs_min = qiandaoRange.min
@@ -742,6 +1278,12 @@
     const activityRange = parseRange(data.epay_zs_hdzs || '', true)
     form.epay_zs_hdzs_min = activityRange.min
     form.epay_zs_hdzs_max = activityRange.max
+    form.epay_zs_hd_mode = data.epay_zs_hd_mode === 'fixed' ? 'fixed' : 'random'
+    form.epay_zs_hd_fixed_percent = normalizeNumber(
+      data.epay_zs_hd_fixed_percent,
+      activityRange.min
+    )
+    form.epay_zs_hd_bonus_cap = normalizeNumber(data.epay_zs_hd_bonus_cap, 0)
 
     const parsedRules = parseGiftRules(data.epay_zs || '')
     giftRules.value = parsedRules
@@ -750,6 +1292,10 @@
     form.sjqykg = toBool(data.sjqykg, false)
     form.user_yqzc = toBool(data.user_yqzc, true)
     form.user_htkh = toBool(data.user_htkh, true)
+    form.agent_flat_open_enabled = toBool(data.agent_flat_open_enabled, false)
+    form.register_need_vercode = toBool(data.register_need_vercode, true)
+    form.login_slider_verify_enabled = toBool(data.login_slider_verify_enabled, true)
+    form.login_digit_verify_enabled = toBool(data.login_digit_verify_enabled, false)
     form.is_qqpay = toBool(data.is_qqpay, false)
     form.is_wxpay = toBool(data.is_wxpay, true)
     form.is_alipay = toBool(data.is_alipay, true)
@@ -778,8 +1324,28 @@
       tcgonggao: form.tcgonggao,
       tcggkg: form.tcggkg ? '1' : '0',
       ai_deepseek: form.ai_deepseek,
+      ai_provider: form.ai_provider,
+      ai_model: form.ai_model,
+      ai_doubao: form.ai_doubao,
+      ai_doubao_model: form.ai_doubao_model,
+      ai_doubao_base_url: form.ai_doubao_base_url,
+      ai_chat_api_url: form.ai_chat_api_url,
+      ai_chat_path: form.ai_chat_path,
+      ai_kefu_kg: form.ai_kefu_kg ? '1' : '0',
+      ai_auto_resume_kg: form.ai_auto_resume_kg ? '1' : '0',
+      ai_chat_fee: String(normalizeNumber(form.ai_chat_fee)),
+      ai_deepseek_model: form.ai_deepseek_model,
+      ai_deepseek_base_url: form.ai_deepseek_base_url,
+      ai_deepseek_timeout: String(normalizeNumber(form.ai_deepseek_timeout, 20)),
+      ai_deepseek_cache_time: String(normalizeNumber(form.ai_deepseek_cache_time, 600)),
+      ai_kefu_prompt: form.ai_kefu_prompt,
       tongzhidizhi: form.tongzhidizhi,
       user_ktmoney: String(normalizeNumber(form.user_ktmoney)),
+      agent_top_addprice: String(normalizeNumber(form.agent_top_addprice)),
+      agent_flat_open_extra_fee: String(normalizeNumber(form.agent_flat_open_extra_fee)),
+      apikeyzd: String(normalizeNumber(form.apikeyzd, 300)),
+      apikeyfy: String(normalizeNumber(form.apikeyfy, 10)),
+      register_ip_day_limit: String(normalizeNumber(form.register_ip_day_limit, 1)),
       epay_api: form.epay_api,
       epay_pid: form.epay_pid,
       epay_key: form.epay_key,
@@ -801,14 +1367,26 @@
       epay_zs_hdtime: form.epay_zs_hdtime,
       epay_zs_hdmoney: String(normalizeNumber(form.epay_zs_hdmoney)),
       epay_zs_hdzs: buildRange(form.epay_zs_hdzs_min, form.epay_zs_hdzs_max, '%'),
+      epay_zs_hd_mode: form.epay_zs_hd_mode,
+      epay_zs_hd_fixed_percent: String(normalizeNumber(form.epay_zs_hd_fixed_percent)),
+      epay_zs_hd_bonus_cap: String(normalizeNumber(form.epay_zs_hd_bonus_cap)),
       online_zdye: String(normalizeNumber(form.online_zdye)),
       online_txsxf: String(normalizeNumber(form.online_txsxf)),
+      public_shop_token_secret: String(form.public_shop_token_secret || '').trim(),
+      public_shop_token_ttl_sec: String(normalizeInt(form.public_shop_token_ttl_sec, 7200, 600)),
+      public_query_token_ttl_sec: String(
+        normalizeInt(form.public_query_token_ttl_sec, 259200, 1800)
+      ),
       online_ktx: form.online_ktx ? '1' : '0',
       online_qykg: form.online_qykg ? '1' : '0',
       sykg: form.sykg ? '1' : '0',
       sjqykg: form.sjqykg ? '1' : '0',
       user_yqzc: form.user_yqzc ? '1' : '0',
       user_htkh: form.user_htkh ? '1' : '0',
+      agent_flat_open_enabled: form.agent_flat_open_enabled ? '1' : '0',
+      register_need_vercode: form.register_need_vercode ? '1' : '0',
+      login_slider_verify_enabled: form.login_slider_verify_enabled ? '1' : '0',
+      login_digit_verify_enabled: form.login_digit_verify_enabled ? '1' : '0',
       is_qqpay: form.is_qqpay ? '1' : '0',
       is_wxpay: form.is_wxpay ? '1' : '0',
       is_alipay: form.is_alipay ? '1' : '0',
@@ -886,6 +1464,7 @@
       saving.value = true
       const payload = buildPayload()
       await fetchSaveWzszSettings(payload)
+      await cfpzStore.load(true).catch(() => undefined)
       ElMessage.success('网站设置保存成功')
       await loadSettings()
     } catch (error: unknown) {
@@ -901,38 +1480,27 @@
     padding-bottom: 8px;
   }
 
-  .toolbar-card {
-    margin-bottom: 12px;
-  }
-
-  .toolbar-wrap {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-  }
-
-  .toolbar-title {
-    margin: 0;
-    font-size: 20px;
-    line-height: 1.3;
-  }
-
-  .toolbar-desc {
-    margin: 6px 0 0;
-    color: var(--el-text-color-secondary);
-    font-size: 13px;
-  }
-
   .content-card {
     :deep(.el-card__body) {
       padding-top: 12px;
+      padding-bottom: 0;
     }
 
     :deep(.el-input-number) {
       width: 100%;
     }
+  }
+
+  .save-footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 10;
+    margin-top: 12px;
+    padding: 12px 0;
+    border-top: 1px solid var(--el-border-color-lighter);
+    background: var(--el-bg-color);
+    display: flex;
+    justify-content: flex-end;
   }
 
   .switch-grid {
@@ -953,6 +1521,30 @@
     border-radius: 8px;
     background: var(--el-fill-color-extra-light);
     box-sizing: border-box;
+  }
+
+  .hint-text {
+    margin-top: 6px;
+    color: var(--el-text-color-secondary);
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .label-with-tip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    line-height: 1;
+  }
+
+  .label-tip-icon {
+    color: var(--el-text-color-secondary);
+    cursor: pointer;
+    font-size: 14px;
+  }
+
+  .label-tip-icon:hover {
+    color: var(--el-color-primary);
   }
 
   .section-card {

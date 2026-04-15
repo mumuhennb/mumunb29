@@ -33,11 +33,14 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -47,6 +50,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ThreadLocalRandom;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.DigestUtils;
@@ -61,6 +66,9 @@ implements PublicShopSvc {
     private static final Duration HTTP_READ_TIMEOUT = Duration.ofSeconds(10L);
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<Map<String, Object>>(){};
     private static final Set<String> ALLOWED_PAY_TYPES = Set.of("wxpay", "alipay", "qqpay", "usdt");
+    private static final String SHOP_TOKEN_TYPE = "shop";
+    private static final String QUERY_TOKEN_TYPE = "query";
+    private static final String HMAC_ALG = "HmacSHA256";
     private final PublicShopMap publicShopMap;
     private final LjxdService ljxdService;
     private final ObjectMapper objectMapper;
@@ -73,10 +81,11 @@ implements PublicShopSvc {
 
     @Override
     @Transactional(readOnly=true)
-    public Map<String, Object> info(String code, String yqm, Integer uid) {
-        MerchantCtx merchant = this.resolveMerchant(code, yqm, uid, true);
+    public Map<String, Object> info(String code, String yqm, Integer uid, String shopToken) {
+        MerchantCtx merchant = this.resolveMerchantForInfo(code, yqm, uid, shopToken, true);
         Map<String, Object> goodsPage = this.loadGoodsForPublic(merchant.uid, null, 1, 100);
         PayCfg payCfg = this.resolvePayConfig(merchant.setting);
+        TokenIssueResult tokenIssue = this.issueShopToken(merchant.uid, this.txt(merchant.setting.get("yqm")));
         LinkedHashMap<String, Object> shop = new LinkedHashMap<String, Object>();
         shop.put("uid", merchant.uid);
         shop.put("yqm", this.txt(merchant.setting.get("yqm")));
@@ -96,13 +105,15 @@ implements PublicShopSvc {
         out.put("goodsHasMore", this.bool(goodsPage.get("hasMore")));
         out.put("paymentMethods", payCfg.methods);
         out.put("defaultPayMethod", payCfg.methods.isEmpty() ? "" : payCfg.methods.get(0));
+        out.put("shopToken", tokenIssue.token);
+        out.put("shopTokenExpireAt", tokenIssue.expireAt);
         return out;
     }
 
     @Override
     @Transactional(readOnly=true)
-    public Map<String, Object> goods(String code, String yqm, Integer uid, String keyword, Integer page, Integer size) {
-        MerchantCtx merchant = this.resolveMerchant(code, yqm, uid, true);
+    public Map<String, Object> goods(String code, String yqm, Integer uid, String shopToken, String keyword, Integer page, Integer size) {
+        MerchantCtx merchant = this.resolveMerchantForInfo(code, yqm, uid, shopToken, true);
         return this.loadGoodsForPublic(merchant.uid, keyword, page, size);
     }
 
@@ -112,7 +123,7 @@ implements PublicShopSvc {
         if (req == null) {
             throw new BizException(400, "\u8bf7\u6c42\u53c2\u6570\u4e0d\u80fd\u4e3a\u7a7a");
         }
-        MerchantCtx merchant = this.resolveMerchant(req.getCode(), req.getYqm(), req.getUid(), true);
+        MerchantCtx merchant = this.resolveMerchantByShopTokenRequired(req.getShopToken(), true);
         Integer cid = req.getCid();
         if (cid == null || cid <= 0) {
             throw new BizException(400, "\u5546\u54c1CID\u4e0d\u80fd\u4e3a\u7a7a");
@@ -144,7 +155,7 @@ implements PublicShopSvc {
         if (req == null) {
             throw new BizException(400, "\u8bf7\u6c42\u53c2\u6570\u4e0d\u80fd\u4e3a\u7a7a");
         }
-        MerchantCtx merchant = this.resolveMerchant(req.getCode(), req.getYqm(), req.getUid(), true);
+        MerchantCtx merchant = this.resolveMerchantByShopTokenRequired(req.getShopToken(), true);
         GoodsMeta goodsMeta = this.resolveGoodsMeta(merchant.uid, req.getCid());
         List<Map<String, Object>> courses = this.normalizeCourseRequest(req.getCourses());
         if (courses.isEmpty()) {
@@ -189,6 +200,9 @@ implements PublicShopSvc {
         out.put("submitUrl", submit.submitUrl);
         out.put("payUrl", submit.payUrl);
         out.put("formData", submit.formData);
+        TokenIssueResult queryToken = this.issueQueryToken(merchant.uid, outTradeNo);
+        out.put("queryToken", queryToken.token);
+        out.put("queryTokenExpireAt", queryToken.expireAt);
         return out;
     }
 
@@ -199,7 +213,7 @@ implements PublicShopSvc {
         if (req == null) {
             throw new BizException(400, "\u8bf7\u6c42\u53c2\u6570\u4e0d\u80fd\u4e3a\u7a7a");
         }
-        MerchantCtx merchant = this.resolveMerchant(req.getCode(), req.getYqm(), req.getUid(), true);
+        MerchantCtx merchant = this.resolveMerchantByShopTokenRequired(req.getShopToken(), true);
         String outTradeNo = this.trim(req.getOutTradeNo());
         if (outTradeNo == null) {
             throw new BizException(400, "\u8ba2\u5355\u53f7\u4e0d\u80fd\u4e3a\u7a7a");
@@ -242,28 +256,32 @@ implements PublicShopSvc {
         out.put("submitUrl", submit.submitUrl);
         out.put("payUrl", submit.payUrl);
         out.put("formData", submit.formData);
+        TokenIssueResult queryToken = this.issueQueryToken(merchant.uid, outTradeNo);
+        out.put("queryToken", queryToken.token);
+        out.put("queryTokenExpireAt", queryToken.expireAt);
         return out;
     }
 
     @Override
     @Transactional(readOnly=true)
-    public Map<String, Object> queryOrders(String code, String yqm, Integer uid, String keyword, Integer page, Integer size) {
+    public Map<String, Object> queryOrders(String code, String yqm, Integer uid, String shopToken, String keyword, Integer page, Integer size) {
         Long totalRaw;
-        MerchantCtx merchant = this.resolveMerchant(code, yqm, uid, false);
+        MerchantCtx merchant = this.resolveMerchantByShopTokenRequired(shopToken, false);
         int safePage = Math.max(page == null ? 1 : page, 1);
         int safeSize = Math.min(Math.max(size == null ? 20 : size, 1), 50);
         int offset = (safePage - 1) * safeSize;
         String kw = this.trim(keyword);
+        if (kw == null || kw.length() < 2) {
+            throw new BizException(400, "\u8bf7\u8f93\u5165\u81f3\u5c11 2 \u4f4d\u5173\u952e\u5b57");
+        }
         StringBuilder where = new StringBuilder(" WHERE merchant_uid = ? ");
         ArrayList<Object> args = new ArrayList<Object>();
         args.add(merchant.uid);
-        if (kw != null) {
-            String like = "%" + kw + "%";
-            where.append(" AND (out_trade_no LIKE ? OR buyer_account LIKE ? OR COALESCE(course_name,'') LIKE ?) ");
-            args.add(like);
-            args.add(like);
-            args.add(like);
-        }
+        String like = "%" + kw + "%";
+        where.append(" AND (out_trade_no LIKE ? OR buyer_account LIKE ? OR COALESCE(course_name,'') LIKE ?) ");
+        args.add(like);
+        args.add(like);
+        args.add(like);
         long total = (totalRaw = this.publicShopMap.queryForObject("SELECT COUNT(*) FROM qingka_wangke_shop_order " + String.valueOf(where), Long.class, args.toArray())) == null ? 0L : totalRaw;
         List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
         if (total > 0L) {
@@ -314,30 +332,33 @@ implements PublicShopSvc {
     @Override
     @Transactional
     public Map<String, Object> syncOrder(PublicShopOrderActionReq req) {
-        return this.runOrderAction(req, true);
+        throw new BizException(403, "\u6e38\u5ba2\u4e0d\u652f\u6301\u8be5\u64cd\u4f5c\uff0c\u8bf7\u767b\u5f55\u7ba1\u7406\u540e\u53f0");
     }
 
     @Override
     @Transactional
     public Map<String, Object> retryOrder(PublicShopOrderActionReq req) {
-        return this.runOrderAction(req, false);
+        throw new BizException(403, "\u6e38\u5ba2\u4e0d\u652f\u6301\u8be5\u64cd\u4f5c\uff0c\u8bf7\u767b\u5f55\u7ba1\u7406\u540e\u53f0");
     }
 
     @Override
     @Transactional
-    public Map<String, Object> orderStatus(String code, String yqm, Integer uid, String outTradeNo) {
-        MerchantCtx merchant = this.resolveMerchant(code, yqm, uid, false);
+    public Map<String, Object> orderStatus(String code, String yqm, Integer uid, String shopToken, String queryToken, String outTradeNo) {
         String no = this.trim(outTradeNo);
         if (no == null) {
             throw new BizException(400, "\u8ba2\u5355\u53f7\u4e0d\u80fd\u4e3a\u7a7a");
         }
-        Map<String, Object> order = this.findShopOrder(merchant.uid, no, false);
+        Integer merchantUid = this.resolveMerchantUidForOrderStatus(shopToken, queryToken, no);
+        if (merchantUid == null || merchantUid <= 0) {
+            throw new BizException(401, "\u67e5\u5355\u51ed\u8bc1\u65e0\u6548\uff0c\u8bf7\u4ece\u5546\u57ce\u9875\u9762\u91cd\u8bd5");
+        }
+        Map<String, Object> order = this.findShopOrder(merchantUid, no, false);
         if (order == null) {
             throw new BizException(404, "\u8ba2\u5355\u4e0d\u5b58\u5728");
         }
         Map<String, Object> pay = this.findPayRow(order, false);
         this.trySyncPayment(order, pay);
-        order = this.findShopOrder(merchant.uid, no, false);
+        order = this.findShopOrder(merchantUid, no, false);
         pay = this.findPayRow(order, false);
         String status = this.lower(order.get("status"), "pending");
         int payStatus = pay == null ? 0 : this.toInt(pay.get("status"), 0);
@@ -352,9 +373,10 @@ implements PublicShopSvc {
         out.put("payEndTime", pay == null ? "" : this.txt(pay.get("endtime")));
         out.put("payAmount", this.decimal(order.get("pay_amount")));
         out.put("errorMsg", this.txt(order.get("error_msg")));
-        out.put("canSync", "completed".equals(status));
-        out.put("canRetry", "completed".equals(status) || "failed".equals(status));
+        out.put("canSync", false);
+        out.put("canRetry", false);
         out.put("message", "completed".equals(status) ? "\u8ba2\u5355\u5df2\u5b8c\u6210" : (payStatus == 1 ? "\u5df2\u652f\u4ed8\uff0c\u5904\u7406\u4e2d" : "\u5f85\u652f\u4ed8"));
+        out.put("queryToken", this.safeIssueQueryToken(order, no));
         return out;
     }
 
@@ -437,33 +459,34 @@ implements PublicShopSvc {
         Map<String, String> params = queryParams == null ? Collections.emptyMap() : queryParams;
         String outTradeNo = this.trim((String)params.get("out_trade_no"));
         if (outTradeNo == null) {
-            return CallbackResult.fail("\u7f3a\u5c11\u8ba2\u5355\u53f7", "", "");
+            return CallbackResult.fail("\u7f3a\u5c11\u8ba2\u5355\u53f7", "", "", "");
         }
         Map<String, Object> order = this.findShopOrderAny(outTradeNo, true);
         if (order == null) {
-            return CallbackResult.fail("\u8ba2\u5355\u4e0d\u5b58\u5728", outTradeNo, "");
+            return CallbackResult.fail("\u8ba2\u5355\u4e0d\u5b58\u5728", outTradeNo, "", "");
         }
+        String queryToken = this.safeIssueQueryToken(order, outTradeNo);
         Map<String, Object> payRow = this.findPayRow(order, true);
         if (payRow == null) {
-            return CallbackResult.fail("\u652f\u4ed8\u8ba2\u5355\u4e0d\u5b58\u5728", outTradeNo, "");
+            return CallbackResult.fail("\u652f\u4ed8\u8ba2\u5355\u4e0d\u5b58\u5728", outTradeNo, "", queryToken);
         }
         try {
             payCfg = this.resolvePayConfigForOrder(order);
         }
         catch (RuntimeException ex) {
-            return CallbackResult.fail("\u652f\u4ed8\u914d\u7f6e\u5f02\u5e38", outTradeNo, this.loadMerchantYqm(order));
+            return CallbackResult.fail("\u652f\u4ed8\u914d\u7f6e\u5f02\u5e38", outTradeNo, this.loadMerchantYqm(order), queryToken);
         }
         String sign = this.trim((String)params.get("sign"));
         if (sign == null || !this.verifySign(params, sign, payCfg.key)) {
-            return CallbackResult.fail("\u9a8c\u7b7e\u5931\u8d25", outTradeNo, this.loadMerchantYqm(order));
+            return CallbackResult.fail("\u9a8c\u7b7e\u5931\u8d25", outTradeNo, this.loadMerchantYqm(order), queryToken);
         }
         String tradeStatus = this.upper((String)params.get("trade_status"));
         if (!"TRADE_SUCCESS".equals(tradeStatus) && !"TRADE_FINISHED".equals(tradeStatus)) {
-            return CallbackResult.fail("\u4ea4\u6613\u72b6\u6001\u672a\u6210\u529f", outTradeNo, this.loadMerchantYqm(order));
+            return CallbackResult.fail("\u4ea4\u6613\u72b6\u6001\u672a\u6210\u529f", outTradeNo, this.loadMerchantYqm(order), queryToken);
         }
         BigDecimal paidAmount = this.decimal(params.get("money"));
         if (paidAmount.compareTo(orderAmount = this.decimal(order.get("pay_amount"))) != 0) {
-            return CallbackResult.fail("\u91d1\u989d\u6821\u9a8c\u5931\u8d25", outTradeNo, this.loadMerchantYqm(order));
+            return CallbackResult.fail("\u91d1\u989d\u6821\u9a8c\u5931\u8d25", outTradeNo, this.loadMerchantYqm(order), queryToken);
         }
         String tradeNo = this.trim((String)params.get("trade_no"));
         String payType = this.normalizePayType((String)params.get("type"), Collections.emptyList());
@@ -479,7 +502,7 @@ implements PublicShopSvc {
         catch (RuntimeException ex) {
             message = "\u652f\u4ed8\u6210\u529f\uff0c\u8ba2\u5355\u5904\u7406\u4e2d";
         }
-        return CallbackResult.ok((String)message, outTradeNo, this.loadMerchantYqm(order));
+        return CallbackResult.ok((String)message, outTradeNo, this.loadMerchantYqm(order), queryToken);
     }
 
     private void settlePaidOrder(Map<String, Object> order, String tradeNo, String payType, String now) {
@@ -688,6 +711,19 @@ implements PublicShopSvc {
         return setting == null ? "" : this.txt(setting.get("yqm"));
     }
 
+    private String safeIssueQueryToken(Map<String, Object> order, String outTradeNo) {
+        try {
+            Integer uid = this.toInt(order == null ? Integer.valueOf(0) : order.get("merchant_uid"), Integer.valueOf(0));
+            if (uid == null || uid <= 0) {
+                return "";
+            }
+            return this.issueQueryToken(uid, outTradeNo).token;
+        }
+        catch (RuntimeException ex) {
+            return "";
+        }
+    }
+
     private void markShopOrderFailed(String outTradeNo, String errorMsg) {
         this.publicShopMap.update("UPDATE qingka_wangke_shop_order\nSET status='failed', error_msg=?, complete_time=NOW(), updated_at=NOW()\nWHERE out_trade_no=?\n", this.safe(errorMsg), outTradeNo);
     }
@@ -783,8 +819,50 @@ implements PublicShopSvc {
         this.publicShopMap.update("INSERT INTO qingka_wangke_shop_wallet(uid,withdrawable,frozen,total_income,created_at,updated_at)\nVALUES (?,0,0,0,NOW(),NOW())\nON DUPLICATE KEY UPDATE uid=uid\n", uid);
     }
 
+    private MerchantCtx resolveMerchantForInfo(String code, String yqm, Integer uid, String shopToken, boolean requireOpen) {
+        MerchantCtx byToken = this.tryResolveMerchantByShopToken(shopToken, requireOpen);
+        if (byToken != null) {
+            return byToken;
+        }
+        return this.resolveMerchant(code, yqm, uid, requireOpen);
+    }
+
+    private MerchantCtx resolveMerchantByShopTokenRequired(String shopToken, boolean requireOpen) {
+        MerchantCtx ctx = this.tryResolveMerchantByShopToken(shopToken, requireOpen);
+        if (ctx == null) {
+            throw new BizException(401, "\u5546\u57ce\u8bbf\u95ee\u51ed\u8bc1\u65e0\u6548\uff0c\u8bf7\u5237\u65b0\u9875\u9762\u540e\u91cd\u8bd5");
+        }
+        return ctx;
+    }
+
+    private Integer resolveMerchantUidForOrderStatus(String shopToken, String queryToken, String outTradeNo) {
+        TokenClaims queryClaims = this.parseToken(queryToken, QUERY_TOKEN_TYPE);
+        if (queryClaims != null) {
+            String no = this.trim(queryClaims.outTradeNo);
+            if (no != null && no.equals(this.trim(outTradeNo))) {
+                return queryClaims.uid;
+            }
+        }
+        MerchantCtx byShopToken = this.tryResolveMerchantByShopToken(shopToken, false);
+        if (byShopToken != null) {
+            return byShopToken.uid;
+        }
+        return null;
+    }
+
+    private MerchantCtx tryResolveMerchantByShopToken(String shopToken, boolean requireOpen) {
+        TokenClaims claims = this.parseToken(shopToken, SHOP_TOKEN_TYPE);
+        if (claims == null || claims.uid == null || claims.uid <= 0) {
+            return null;
+        }
+        MerchantCtx ctx = this.resolveMerchantFromUid(claims.uid, null, claims.yqm, requireOpen);
+        if (ctx == null) {
+            return null;
+        }
+        return ctx;
+    }
+
     private MerchantCtx resolveMerchant(String code, String yqm, Integer uid, boolean requireOpen) {
-        Map<String, Object> setting;
         String onlineOpen = this.conf("online_qykg", null);
         if (onlineOpen == null || onlineOpen.isBlank()) {
             onlineOpen = this.conf("shop_open_enabled", "1");
@@ -792,49 +870,68 @@ implements PublicShopSvc {
         if (this.toInt(onlineOpen, 1) != 1) {
             throw new BizException(403, "\u5728\u7ebf\u5546\u57ce\u5df2\u5173\u95ed");
         }
-        Integer merchantUid = uid != null && uid > 0 ? uid : null;
+        Integer merchantUid = null;
         Long accessId = null;
         String accessCode = null;
         String key = this.trim(code);
         if (key == null) {
             key = this.trim(yqm);
         }
-        if (merchantUid == null) {
-            if (key == null) {
-                throw new BizException(400, "\u7f3a\u5c11 yqm \u6216 uid");
-            }
-            try {
-                List<Map<String, Object>> accessRows = this.publicShopMap.queryForList("SELECT id,uid,access_code FROM qingka_wangke_shop_access WHERE access_code=? AND status=1 AND (expire_at IS NULL OR expire_at>NOW()) LIMIT 1", key);
-                if (!accessRows.isEmpty()) {
-                    Map<String, Object> access = accessRows.get(0);
-                    merchantUid = this.toInt(access.get("uid"), 0);
-                    accessId = this.toLong(access.get("id"), 0L);
-                    accessCode = this.txt(access.get("access_code"));
-                }
-            }
-            catch (RuntimeException accessRows) {
-                // empty catch block
-            }
-            if (merchantUid == null || merchantUid <= 0) {
-                List<Map<String, Object>> rows = this.publicShopMap.queryForList("SELECT uid FROM qingka_wangke_shop_shezhi WHERE yqm=? LIMIT 1", key);
-                if (rows.isEmpty()) {
-                    throw new BizException(404, "\u9080\u8bf7\u7801\u65e0\u6548");
-                }
-                merchantUid = this.toInt(rows.get(0).get("uid"), 0);
+        if (key == null) {
+            throw new BizException(400, "\u7f3a\u5c11 yqm \u6216 code");
+        }
+        try {
+            List<Map<String, Object>> accessRows = this.publicShopMap.queryForList("SELECT id,uid,access_code FROM qingka_wangke_shop_access WHERE access_code=? AND status=1 AND (expire_at IS NULL OR expire_at>NOW()) LIMIT 1", key);
+            if (!accessRows.isEmpty()) {
+                Map<String, Object> access = accessRows.get(0);
+                merchantUid = this.toInt(access.get("uid"), 0);
+                accessId = this.toLong(access.get("id"), 0L);
+                accessCode = this.txt(access.get("access_code"));
             }
         }
-        if ((setting = this.loadShopSetting(merchantUid)) == null) {
+        catch (RuntimeException ignored) {
+            // ignore
+        }
+        if (merchantUid == null || merchantUid <= 0) {
+            List<Map<String, Object>> rows = this.publicShopMap.queryForList("SELECT uid FROM qingka_wangke_shop_shezhi WHERE yqm=? LIMIT 1", key);
+            if (rows.isEmpty()) {
+                throw new BizException(404, "\u9080\u8bf7\u7801\u65e0\u6548");
+            }
+            merchantUid = this.toInt(rows.get(0).get("uid"), 0);
+        }
+        MerchantCtx ctx = this.resolveMerchantFromUid(merchantUid, accessId, accessCode, requireOpen);
+        if (ctx == null) {
+            throw new BizException(404, "\u5546\u6237\u4e0d\u5b58\u5728");
+        }
+        if (ctx.accessCode == null && key != null && key.equals(this.txt(ctx.setting.get("yqm")))) {
+            ctx.accessCode = key;
+        }
+        return ctx;
+    }
+
+    private MerchantCtx resolveMerchantFromUid(Integer merchantUid, Long accessId, String accessCode, boolean requireOpen) {
+        if (merchantUid == null || merchantUid <= 0) {
+            return null;
+        }
+        Map<String, Object> setting = this.loadShopSetting(merchantUid);
+        if (setting == null) {
             throw new BizException(404, "\u5546\u6237\u672a\u5f00\u901a\u5728\u7ebf\u5546\u57ce");
         }
         if (requireOpen && this.toInt(setting.get("open_status"), 1) != 1) {
             throw new BizException(403, "\u5546\u57ce\u5df2\u5173\u95ed");
         }
+        if (accessCode != null) {
+            String yqm = this.trim(this.txt(setting.get("yqm")));
+            if (yqm != null && !yqm.equals(accessCode)) {
+                List<Map<String, Object>> rows = this.publicShopMap.queryForList("SELECT id FROM qingka_wangke_shop_access WHERE uid=? AND access_code=? AND status=1 AND (expire_at IS NULL OR expire_at>NOW()) LIMIT 1", merchantUid, accessCode);
+                if (rows.isEmpty()) {
+                    throw new BizException(401, "\u5546\u57ce\u8bbf\u95ee\u51ed\u8bc1\u65e0\u6548");
+                }
+            }
+        }
         Map<String, Object> user = this.loadUser(merchantUid);
         if (user == null) {
             throw new BizException(404, "\u5546\u6237\u4e0d\u5b58\u5728");
-        }
-        if (accessCode == null && key != null && key.equals(this.txt(setting.get("yqm")))) {
-            accessCode = key;
         }
         MerchantCtx ctx = new MerchantCtx();
         ctx.uid = merchantUid;
@@ -885,7 +982,7 @@ implements PublicShopSvc {
             ArrayList<Object> pageArgs = new ArrayList<Object>(args);
             pageArgs.add(offset);
             pageArgs.add(safeSize);
-            rows = this.publicShopMap.queryForList("SELECT\n  c.cid,\n  c.name AS base_name,\n  c.content,\n  c.price AS base_price,\n  c.fenlei,\n  c.sort AS base_sort,\n  sg.id AS shop_id,\n  sg.title AS shop_title,\n  sg.price AS shop_price,\n  sg.cost_price AS shop_cost_price,\n  sg.status AS shop_status,\n  sg.sort AS shop_sort,\n  f.name AS fenlei_name\n" + String.valueOf(from) + " ORDER BY COALESCE(sg.sort,c.sort,999999) ASC, c.cid DESC LIMIT ?, ?", pageArgs.toArray());
+            rows = this.publicShopMap.queryForList("SELECT\n  c.cid,\n  c.name AS base_name,\n  c.content,\n  c.price AS base_price,\n  c.fenlei,\n  c.sort AS base_sort,\n  c.nocheck,\n  sg.id AS shop_id,\n  sg.title AS shop_title,\n  sg.price AS shop_price,\n  sg.cost_price AS shop_cost_price,\n  sg.status AS shop_status,\n  sg.sort AS shop_sort,\n  f.name AS fenlei_name\n" + String.valueOf(from) + " ORDER BY COALESCE(sg.sort,c.sort,999999) ASC, c.cid DESC LIMIT ?, ?", pageArgs.toArray());
         }
         ArrayList<Map<String, Object>> list = new ArrayList<Map<String, Object>>();
         for (Map<String, Object> row : rows) {
@@ -902,6 +999,7 @@ implements PublicShopSvc {
             item.put("basePrice", basePrice);
             item.put("costPrice", this.calcCostPrice(basePrice, addRate));
             item.put("content", this.txt(row.get("content")));
+            item.put("noCheck", this.toInt(row.get("nocheck"), 0) == 1 ? 1 : 0);
             item.put("fenleiId", this.toInt(row.get("fenlei"), 0));
             item.put("fenleiName", this.txt(row.get("fenlei_name")));
             item.put("sort", this.toInt(row.get("shop_sort"), this.toInt(row.get("base_sort"), 999999)));
@@ -1059,6 +1157,116 @@ implements PublicShopSvc {
         catch (RuntimeException ex) {
             return dft;
         }
+    }
+
+    private TokenIssueResult issueShopToken(Integer uid, String yqm) {
+        return this.issueToken(SHOP_TOKEN_TYPE, uid, yqm, null, this.shopTokenTtlSeconds());
+    }
+
+    private TokenIssueResult issueQueryToken(Integer uid, String outTradeNo) {
+        return this.issueToken(QUERY_TOKEN_TYPE, uid, null, outTradeNo, this.queryTokenTtlSeconds());
+    }
+
+    private TokenIssueResult issueToken(String type, Integer uid, String yqm, String outTradeNo, long ttlSeconds) {
+        long now = Instant.now().getEpochSecond();
+        long expireAt = now + Math.max(ttlSeconds, 60L);
+        LinkedHashMap<String, Object> payload = new LinkedHashMap<String, Object>();
+        payload.put("typ", type);
+        payload.put("uid", uid == null ? 0 : uid);
+        payload.put("yqm", this.trim(yqm) == null ? "" : this.trim(yqm));
+        payload.put("outTradeNo", this.trim(outTradeNo) == null ? "" : this.trim(outTradeNo));
+        payload.put("exp", expireAt);
+        payload.put("nonce", ThreadLocalRandom.current().nextInt(10000000, 99999999));
+        String token = this.signToken(payload);
+        return TokenIssueResult.of(token, expireAt);
+    }
+
+    private String signToken(Map<String, Object> payload) {
+        String json = this.toJson(payload);
+        String payloadPart = Base64.getUrlEncoder().withoutPadding().encodeToString(json.getBytes(StandardCharsets.UTF_8));
+        byte[] sign = this.hmac(payloadPart.getBytes(StandardCharsets.UTF_8), this.tokenSecret().getBytes(StandardCharsets.UTF_8));
+        String signPart = Base64.getUrlEncoder().withoutPadding().encodeToString(sign);
+        return payloadPart + "." + signPart;
+    }
+
+    private TokenClaims parseToken(String token, String expectType) {
+        String raw = this.trim(token);
+        if (raw == null) {
+            return null;
+        }
+        int split = raw.indexOf(46);
+        if (split <= 0 || split >= raw.length() - 1) {
+            return null;
+        }
+        String payloadPart = raw.substring(0, split);
+        String signPart = raw.substring(split + 1);
+        byte[] actualSign;
+        try {
+            actualSign = Base64.getUrlDecoder().decode(signPart);
+        }
+        catch (Exception ex) {
+            return null;
+        }
+        byte[] expectSign = this.hmac(payloadPart.getBytes(StandardCharsets.UTF_8), this.tokenSecret().getBytes(StandardCharsets.UTF_8));
+        if (!MessageDigest.isEqual(actualSign, expectSign)) {
+            return null;
+        }
+        String payloadJson;
+        try {
+            payloadJson = new String(Base64.getUrlDecoder().decode(payloadPart), StandardCharsets.UTF_8);
+        }
+        catch (Exception ex) {
+            return null;
+        }
+        Map<String, Object> payload = this.parseJsonMap(payloadJson);
+        String type = this.trim(this.txt(payload.get("typ")));
+        if (type == null || !type.equals(expectType)) {
+            return null;
+        }
+        long expireAt = this.toLong(payload.get("exp"), 0L);
+        if (expireAt <= Instant.now().getEpochSecond()) {
+            return null;
+        }
+        Integer uid = this.toInt(payload.get("uid"), 0);
+        if (uid == null || uid <= 0) {
+            return null;
+        }
+        TokenClaims claims = new TokenClaims();
+        claims.typ = type;
+        claims.uid = uid;
+        claims.yqm = this.trim(this.txt(payload.get("yqm")));
+        claims.outTradeNo = this.trim(this.txt(payload.get("outTradeNo")));
+        claims.expireAt = expireAt;
+        return claims;
+    }
+
+    private byte[] hmac(byte[] body, byte[] key) {
+        try {
+            Mac mac = Mac.getInstance(HMAC_ALG);
+            mac.init(new SecretKeySpec(key, HMAC_ALG));
+            return mac.doFinal(body);
+        }
+        catch (Exception ex) {
+            throw new BizException(500, "\u4ee4\u724c\u7b7e\u540d\u8ba1\u7b97\u5931\u8d25");
+        }
+    }
+
+    private String tokenSecret() {
+        String secret = this.trim(this.conf("public_shop_token_secret", ""));
+        if (secret == null || secret.length() < 16) {
+            throw new BizException(500, "\u5546\u57ce\u4ee4\u724c\u79d8\u94a5\u672a\u914d\u7f6e");
+        }
+        return secret;
+    }
+
+    private long shopTokenTtlSeconds() {
+        long ttl = this.toLong(this.conf("public_shop_token_ttl_sec", "7200"), 7200L);
+        return Math.max(ttl, 600L);
+    }
+
+    private long queryTokenTtlSeconds() {
+        long ttl = this.toLong(this.conf("public_query_token_ttl_sec", "259200"), 259200L);
+        return Math.max(ttl, 1800L);
     }
 
     private PaySubmit buildPaySubmit(PayCfg payCfg, String payType, String outTradeNo, String amount, String orderName, String baseUrl, String host) {
@@ -1371,6 +1579,7 @@ implements PublicShopSvc {
 
     private String buildReturnTarget(CallbackResult result, String fallbackUrl, Map<String, String> rawParams) {
         String outTradeNo;
+        String queryToken;
         String yqm;
         String fallback = this.trim(fallbackUrl);
         if (fallback == null) {
@@ -1382,12 +1591,18 @@ implements PublicShopSvc {
         if ((outTradeNo = this.trim(result.outTradeNo)) == null) {
             outTradeNo = this.trim(rawParams == null ? null : rawParams.get("out_trade_no"));
         }
+        if ((queryToken = this.trim(result.queryToken)) == null) {
+            queryToken = this.trim(rawParams == null ? null : rawParams.get("queryToken"));
+        }
         ArrayList<String> params = new ArrayList<String>();
         if (yqm != null) {
             params.add("yqm=" + URLEncoder.encode(yqm, StandardCharsets.UTF_8));
         }
         if (outTradeNo != null) {
             params.add("outTradeNo=" + URLEncoder.encode(outTradeNo, StandardCharsets.UTF_8));
+        }
+        if (queryToken != null) {
+            params.add("queryToken=" + URLEncoder.encode(queryToken, StandardCharsets.UTF_8));
         }
         params.add("paid=" + (result.ok ? "1" : "0"));
         params.add("panel=query");
@@ -1565,6 +1780,26 @@ implements PublicShopSvc {
         return new LinkedHashMap<String, Object>();
     }
 
+    private static final class TokenIssueResult {
+        private String token;
+        private long expireAt;
+
+        private static TokenIssueResult of(String token, long expireAt) {
+            TokenIssueResult out = new TokenIssueResult();
+            out.token = token;
+            out.expireAt = expireAt;
+            return out;
+        }
+    }
+
+    private static final class TokenClaims {
+        private String typ;
+        private Integer uid;
+        private String yqm;
+        private String outTradeNo;
+        private long expireAt;
+    }
+
     private static final class MerchantCtx {
         private Integer uid;
         private Long accessId;
@@ -1615,25 +1850,28 @@ implements PublicShopSvc {
         private String message;
         private String outTradeNo;
         private String yqm;
+        private String queryToken;
 
         private CallbackResult() {
         }
 
-        private static CallbackResult ok(String message, String outTradeNo, String yqm) {
+        private static CallbackResult ok(String message, String outTradeNo, String yqm, String queryToken) {
             CallbackResult result = new CallbackResult();
             result.ok = true;
             result.message = message;
             result.outTradeNo = outTradeNo;
             result.yqm = yqm;
+            result.queryToken = queryToken;
             return result;
         }
 
-        private static CallbackResult fail(String message, String outTradeNo, String yqm) {
+        private static CallbackResult fail(String message, String outTradeNo, String yqm, String queryToken) {
             CallbackResult result = new CallbackResult();
             result.ok = false;
             result.message = message;
             result.outTradeNo = outTradeNo;
             result.yqm = yqm;
+            result.queryToken = queryToken;
             return result;
         }
     }

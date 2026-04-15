@@ -1,6 +1,7 @@
 package com.qingka.minimal.zxcz.publicshop.dto;
 
 public class PublicShopCoursesReq {
+  private String shopToken;
   private String code;
   private String yqm;
   private Integer uid;
@@ -8,6 +9,14 @@ public class PublicShopCoursesReq {
   private String school;
   private String account;
   private String password;
+
+  public String getShopToken() {
+    return shopToken;
+  }
+
+  public void setShopToken(String shopToken) {
+    this.shopToken = shopToken;
+  }
 
   public String getCode() {
     return code;
@@ -65,4 +74,3 @@ public class PublicShopCoursesReq {
     this.password = password;
   }
 }
-

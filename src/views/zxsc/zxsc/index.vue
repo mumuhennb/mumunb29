@@ -21,49 +21,26 @@
     />
 
     <ElRow :gutter="12" class="stats-grid">
-      <ElCol :xs="24" :sm="12" :lg="6">
-        <div class="stat-item">
-          <div class="stat-meta">
-            <div class="stat-title">可提现余额</div>
-            <span class="stat-icon icon-success">
-              <ArtSvgIcon icon="ri:wallet-3-line" />
-            </span>
-          </div>
-          <div class="stat-value money">{{ formatMoney(stats.withdrawable, 2) }}</div>
-        </div>
-      </ElCol>
-      <ElCol :xs="24" :sm="12" :lg="6">
-        <div class="stat-item">
-          <div class="stat-meta">
-            <div class="stat-title">已上架商品</div>
-            <span class="stat-icon icon-primary">
-              <ArtSvgIcon icon="ri:archive-line" />
-            </span>
-          </div>
-          <div class="stat-value">{{ stats.totalProducts }}</div>
-        </div>
-      </ElCol>
-      <ElCol :xs="24" :sm="12" :lg="6">
-        <div class="stat-item">
-          <div class="stat-meta">
-            <div class="stat-title">今日订单</div>
-            <span class="stat-icon icon-warning">
-              <ArtSvgIcon icon="ri:calendar-check-line" />
-            </span>
-          </div>
-          <div class="stat-value">{{ stats.todayOrders }}</div>
-        </div>
-      </ElCol>
-      <ElCol :xs="24" :sm="12" :lg="6">
-        <div class="stat-item">
-          <div class="stat-meta">
-            <div class="stat-title">总订单数</div>
-            <span class="stat-icon icon-info">
-              <ArtSvgIcon icon="ri:file-list-3-line" />
-            </span>
-          </div>
-          <div class="stat-value">{{ stats.totalOrders }}</div>
-        </div>
+      <ElCol
+        v-for="card in statsCards"
+        :key="card.id"
+        class="stats-col"
+        :xs="24"
+        :sm="6"
+        :md="6"
+        :lg="6"
+        :xl="6"
+      >
+        <ArtStatsCard
+          :icon="card.icon"
+          :iconStyle="card.iconStyle"
+          :title="card.title"
+          :count="card.count"
+          :description="card.description"
+          :decimals="card.decimals"
+          separator=","
+          :showArrow="false"
+        />
       </ElCol>
     </ElRow>
 
@@ -138,7 +115,11 @@
               />
             </ElFormItem>
             <ElFormItem label="商户ID">
-              <ElInput v-model.trim="merchant.codepayId" :disabled="actionDisabled" placeholder="请输入商户ID" />
+              <ElInput
+                v-model.trim="merchant.codepayId"
+                :disabled="actionDisabled"
+                placeholder="请输入商户ID"
+              />
             </ElFormItem>
             <ElFormItem label="商户密钥">
               <ElInput
@@ -335,7 +316,9 @@
 
       <template #footer>
         <ElButton @click="withdrawDialogVisible = false">取消</ElButton>
-        <ElButton type="primary" :loading="withdrawing" @click="handleSubmitWithdraw">提交申请</ElButton>
+        <ElButton type="primary" :loading="withdrawing" @click="handleSubmitWithdraw"
+          >提交申请</ElButton
+        >
       </template>
     </ElDialog>
   </div>
@@ -344,7 +327,14 @@
 <script setup lang="ts">
   import { computed, onMounted, reactive, ref } from 'vue'
   import { ElMessage, ElMessageBox } from 'element-plus'
-  import { Connection, CopyDocument, Grid, EditPen, RefreshRight, View } from '@element-plus/icons-vue'
+  import {
+    Connection,
+    CopyDocument,
+    Grid,
+    EditPen,
+    RefreshRight,
+    View
+  } from '@element-plus/icons-vue'
   import {
     fetchZxscConfig,
     fetchZxscStats,
@@ -402,6 +392,45 @@
     totalOrders: 0
   })
 
+  const statsCards = computed(() => [
+    {
+      id: 'withdrawable',
+      title: '可提现余额',
+      count: Number(stats.withdrawable || 0),
+      decimals: 2,
+      description: '单位：元',
+      icon: 'ri:wallet-3-line',
+      iconStyle: 'bg-success'
+    },
+    {
+      id: 'totalProducts',
+      title: '已上架商品',
+      count: Number(stats.totalProducts || 0),
+      decimals: 0,
+      description: '当前商品数量',
+      icon: 'ri:archive-line',
+      iconStyle: 'bg-primary'
+    },
+    {
+      id: 'todayOrders',
+      title: '今日订单',
+      count: Number(stats.todayOrders || 0),
+      decimals: 0,
+      description: '今日新增订单',
+      icon: 'ri:calendar-check-line',
+      iconStyle: 'bg-warning'
+    },
+    {
+      id: 'totalOrders',
+      title: '总订单数',
+      count: Number(stats.totalOrders || 0),
+      decimals: 0,
+      description: '累计订单总量',
+      icon: 'ri:file-list-3-line',
+      iconStyle: 'bg-info'
+    }
+  ])
+
   const withdrawCfg = reactive({
     feeRate: 0,
     minAmount: 0,
@@ -423,7 +452,9 @@
     if (money <= 0 || rate <= 0) return 0
     return Math.max(0, Number(((money * rate) / 100).toFixed(2)))
   })
-  const netAmount = computed(() => Math.max(0, Number((withdrawMoney.value - feeAmount.value).toFixed(2))))
+  const netAmount = computed(() =>
+    Math.max(0, Number((withdrawMoney.value - feeAmount.value).toFixed(2)))
+  )
   const feeAmountText = computed(() => `${feeAmount.value.toFixed(2)} 元`)
   const netAmountText = computed(() => `${netAmount.value.toFixed(2)} 元`)
 
@@ -536,7 +567,11 @@
       return
     }
     if (merchant.isdf === '1') {
-      if (!merchant.codepayUrl.trim() || !merchant.codepayId.trim() || !merchant.codepayKey.trim()) {
+      if (
+        !merchant.codepayUrl.trim() ||
+        !merchant.codepayId.trim() ||
+        !merchant.codepayKey.trim()
+      ) {
         ElMessage.warning('自行收款模式请填写完整支付配置')
         return
       }
@@ -664,11 +699,17 @@
       ElMessage.warning('提现金额不能超过可提现余额')
       return
     }
-    if (Number(withdrawCfg.minAmount || 0) > 0 && withdrawMoney.value < Number(withdrawCfg.minAmount || 0)) {
+    if (
+      Number(withdrawCfg.minAmount || 0) > 0 &&
+      withdrawMoney.value < Number(withdrawCfg.minAmount || 0)
+    ) {
       ElMessage.warning(`提现金额不能低于 ${formatMoney(withdrawCfg.minAmount, 2)}`)
       return
     }
-    if (Number(withdrawCfg.maxAmount || 0) > 0 && withdrawMoney.value > Number(withdrawCfg.maxAmount || 0)) {
+    if (
+      Number(withdrawCfg.maxAmount || 0) > 0 &&
+      withdrawMoney.value > Number(withdrawCfg.maxAmount || 0)
+    ) {
       ElMessage.warning(`提现金额不能超过 ${formatMoney(withdrawCfg.maxAmount, 2)}`)
       return
     }
@@ -783,76 +824,37 @@
 
   .stats-grid {
     margin-top: 0;
+    row-gap: 10px;
   }
 
-  .stat-item {
-    min-height: 132px;
-    padding: 14px;
-    border: 1px solid var(--el-border-color-lighter);
-    border-radius: 12px;
-    background: linear-gradient(
-      135deg,
-      color-mix(in srgb, var(--el-color-primary) 8%, var(--el-bg-color-overlay) 92%) 0%,
-      var(--el-bg-color-overlay) 100%
-    );
-    box-shadow: var(--el-box-shadow-lighter);
+  .stats-col {
     display: flex;
-    flex-direction: column;
+  }
 
-    .stat-meta {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 10px;
-    }
+  .stats-col :deep(.art-card) {
+    width: 100%;
+  }
 
-    .stat-title {
-      color: var(--el-text-color-secondary);
-      font-size: 13px;
-    }
+  .stats-grid :deep(.art-card) {
+    height: auto;
+    min-height: 112px;
+    padding: 14px 16px;
+    border-radius: 12px;
+  }
 
-    .stat-icon {
-      width: 28px;
-      height: 28px;
-      border-radius: 8px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 16px;
-    }
+  .stats-grid :deep(.art-card .text-lg) {
+    font-size: 15px;
+    line-height: 1.35;
+  }
 
-    .icon-primary {
-      color: var(--el-color-primary);
-      background: color-mix(in srgb, var(--el-color-primary) 14%, var(--el-bg-color-overlay) 86%);
-    }
+  .stats-grid :deep(.art-card .text-2xl) {
+    font-size: 27px;
+    line-height: 1.2;
+  }
 
-    .icon-warning {
-      color: var(--el-color-warning);
-      background: color-mix(in srgb, var(--el-color-warning) 16%, var(--el-bg-color-overlay) 84%);
-    }
-
-    .icon-success {
-      color: var(--el-color-success);
-      background: color-mix(in srgb, var(--el-color-success) 16%, var(--el-bg-color-overlay) 84%);
-    }
-
-    .icon-info {
-      color: var(--el-color-info);
-      background: color-mix(in srgb, var(--el-color-info) 16%, var(--el-bg-color-overlay) 84%);
-    }
-
-    .stat-value {
-      margin-bottom: 8px;
-      color: var(--el-text-color-primary);
-      font-size: 28px;
-      font-weight: 700;
-      line-height: 1;
-
-      &.money {
-        color: var(--el-color-success);
-      }
-    }
-
+  .stats-grid :deep(.art-card .text-sm) {
+    font-size: 12px;
+    line-height: 1.4;
   }
 
   .content-grid {
@@ -959,6 +961,29 @@
   }
 
   @media (max-width: 768px) {
+    .stats-grid {
+      row-gap: 12px;
+    }
+
+    .stats-grid :deep(.art-card) {
+      min-height: 100px;
+      padding: 12px 14px;
+    }
+
+    .stats-grid :deep(.art-card .size-11) {
+      width: 38px;
+      height: 38px;
+      font-size: 17px;
+    }
+
+    .stats-grid :deep(.art-card .mr-4) {
+      margin-right: 10px;
+    }
+
+    .stats-grid :deep(.art-card .text-2xl) {
+      font-size: 24px;
+    }
+
     .shop-preview-frame {
       height: 58vh;
     }

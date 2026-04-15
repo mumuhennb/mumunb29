@@ -72,7 +72,7 @@ export async function fetchFlszList(params: FlszListParams) {
     records: pageData.list || [],
     total: Number(pageData.total || 0),
     current: Number(pageData.page || params.page || 1),
-    size: Number(pageData.size || params.size || 15)
+    size: Number(pageData.size || params.size || 10)
   }
 }
 

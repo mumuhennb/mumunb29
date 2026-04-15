@@ -51,11 +51,12 @@ public class HypzCtl {
     @RequestParam(defaultValue = "25") int size,
     @RequestParam(required = false) String keyword,
     @RequestParam(required = false) String pt,
+    @RequestParam(name = "biz_category", required = false) String bizCategory,
     @RequestParam(required = false) String status,
     HttpServletRequest request
   ) {
     try {
-      return Resp.success(hypzSvc.list(uid(request), page, size, keyword, pt, status));
+      return Resp.success(hypzSvc.list(uid(request), page, size, keyword, pt, bizCategory, status));
     } catch (RuntimeException ex) {
       return fail(ex);
     }
@@ -110,17 +111,135 @@ public class HypzCtl {
     }
   }
 
+  @GetMapping("/yylw/services")
+  public Resp<List<Map<String, Object>>> listYylwServices(HttpServletRequest request) {
+    try {
+      return Resp.success(hypzSvc.listYylwServiceConfigs(uid(request)));
+    } catch (RuntimeException ex) {
+      return fail(ex);
+    }
+  }
+
+  @PostMapping("/yylw/services")
+  public Resp<Boolean> saveYylwService(
+    @RequestBody(required = false) Map<String, Object> payload,
+    HttpServletRequest request
+  ) {
+    try {
+      return Resp.success(hypzSvc.saveYylwServiceConfig(uid(request), payload));
+    } catch (RuntimeException ex) {
+      return fail(ex);
+    }
+  }
+
+  @DeleteMapping("/yylw/services/{serviceKey}")
+  public Resp<Boolean> deleteYylwService(@PathVariable String serviceKey, HttpServletRequest request) {
+    try {
+      return Resp.success(hypzSvc.deleteYylwServiceConfig(uid(request), serviceKey));
+    } catch (RuntimeException ex) {
+      return fail(ex);
+    }
+  }
+
+  @PostMapping("/yylw/services/init")
+  public Resp<Map<String, Object>> initYylwServices(HttpServletRequest request) {
+    try {
+      return Resp.success(hypzSvc.initYylwServiceConfigs(uid(request)));
+    } catch (RuntimeException ex) {
+      return fail(ex);
+    }
+  }
+
+  @GetMapping("/zwlw/services")
+  public Resp<List<Map<String, Object>>> listZwlwServices(HttpServletRequest request) {
+    try {
+      return Resp.success(hypzSvc.listZwlwServiceConfigs(uid(request)));
+    } catch (RuntimeException ex) {
+      return fail(ex);
+    }
+  }
+
+  @PostMapping("/zwlw/services")
+  public Resp<Boolean> saveZwlwService(
+    @RequestBody(required = false) Map<String, Object> payload,
+    HttpServletRequest request
+  ) {
+    try {
+      return Resp.success(hypzSvc.saveZwlwServiceConfig(uid(request), payload));
+    } catch (RuntimeException ex) {
+      return fail(ex);
+    }
+  }
+
+  @DeleteMapping("/zwlw/services/{serviceKey}")
+  public Resp<Boolean> deleteZwlwService(@PathVariable String serviceKey, HttpServletRequest request) {
+    try {
+      return Resp.success(hypzSvc.deleteZwlwServiceConfig(uid(request), serviceKey));
+    } catch (RuntimeException ex) {
+      return fail(ex);
+    }
+  }
+
+  @PostMapping("/zwlw/services/init")
+  public Resp<Map<String, Object>> initZwlwServices(HttpServletRequest request) {
+    try {
+      return Resp.success(hypzSvc.initZwlwServiceConfigs(uid(request)));
+    } catch (RuntimeException ex) {
+      return fail(ex);
+    }
+  }
+
+  @GetMapping("/adzs/services")
+  public Resp<List<Map<String, Object>>> listAdzsServices(HttpServletRequest request) {
+    try {
+      return Resp.success(hypzSvc.listAdzsServiceConfigs(uid(request)));
+    } catch (RuntimeException ex) {
+      return fail(ex);
+    }
+  }
+
+  @PostMapping("/adzs/services")
+  public Resp<Boolean> saveAdzsService(
+    @RequestBody(required = false) Map<String, Object> payload,
+    HttpServletRequest request
+  ) {
+    try {
+      return Resp.success(hypzSvc.saveAdzsServiceConfig(uid(request), payload));
+    } catch (RuntimeException ex) {
+      return fail(ex);
+    }
+  }
+
+  @DeleteMapping("/adzs/services/{serviceKey}")
+  public Resp<Boolean> deleteAdzsService(@PathVariable String serviceKey, HttpServletRequest request) {
+    try {
+      return Resp.success(hypzSvc.deleteAdzsServiceConfig(uid(request), serviceKey));
+    } catch (RuntimeException ex) {
+      return fail(ex);
+    }
+  }
+
+  @PostMapping("/adzs/services/init")
+  public Resp<Map<String, Object>> initAdzsServices(HttpServletRequest request) {
+    try {
+      return Resp.success(hypzSvc.initAdzsServiceConfigs(uid(request)));
+    } catch (RuntimeException ex) {
+      return fail(ex);
+    }
+  }
+
   @PostMapping("/huoyuanlist")
   public Resp<PageData<Map<String, Object>>> legacyList(
     @RequestParam(defaultValue = "1") int page,
     @RequestParam(name = "limit", defaultValue = "50") int limit,
     @RequestParam(required = false) String keyword,
     @RequestParam(required = false) String pt,
+    @RequestParam(name = "biz_category", required = false) String bizCategory,
     @RequestParam(required = false) String status,
     HttpServletRequest request
   ) {
     try {
-      return Resp.success(hypzSvc.list(uid(request), page, limit, keyword, pt, status));
+      return Resp.success(hypzSvc.list(uid(request), page, limit, keyword, pt, bizCategory, status));
     } catch (RuntimeException ex) {
       return fail(ex);
     }

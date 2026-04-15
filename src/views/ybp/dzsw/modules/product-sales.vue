@@ -6,7 +6,7 @@
           <span>{{ data.value.toLocaleString() }}</span>
           <ArtSvgIcon icon="ri:arrow-right-up-line" class="text-success text-lg ml-1" />
         </h4>
-        <p>销售量</p>
+        <p>本周订单数</p>
       </div>
     </div>
 

@@ -198,7 +198,8 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, onMounted, reactive, ref } from 'vue'
+  import { useWindowSize } from '@vueuse/core'
+  import { computed, onMounted, reactive, ref, watch } from 'vue'
   import { ElMessage, ElMessageBox } from 'element-plus'
   import { ArrowDown, RefreshRight, Search } from '@element-plus/icons-vue'
   import type { ColumnOption } from '@/types/component'
@@ -216,7 +217,9 @@
   defineOptions({ name: 'ZxczSpfl' })
 
   const loading = ref(false)
-  const showSearchBar = ref(false)
+  const { width } = useWindowSize()
+  const isMobile = computed(() => width.value <= 768)
+  const showSearchBar = ref(typeof window !== 'undefined' ? window.innerWidth <= 768 : false)
   const list = ref<SpflItem[]>([])
   const categories = ref<SpflCategory[]>([])
   const selectedRows = ref<SpflItem[]>([])
@@ -285,6 +288,14 @@
 
   const selectedIds = computed(() =>
     selectedRows.value.map((item) => Number(item.cid)).filter((id) => Number.isFinite(id) && id > 0)
+  )
+
+  watch(
+    isMobile,
+    (mobile) => {
+      if (mobile) showSearchBar.value = true
+    },
+    { immediate: true }
   )
 
   onMounted(async () => {

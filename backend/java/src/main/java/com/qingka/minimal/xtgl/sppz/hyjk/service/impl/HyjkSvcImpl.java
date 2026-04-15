@@ -32,6 +32,7 @@ public class HyjkSvcImpl implements HyjkSvc {
   private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
   private static final TypeReference<List<Object>> LIST_TYPE = new TypeReference<>() {};
   private static final DateTimeFormatter DT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+  private static final Set<String> SUPER_ROLE_KEYS = Set.of("R_SUPER", "SUPER");
   private static final Set<String> LOG_FIELDS = Set.of(
     "huoyuan_name",
     "fenlei_name",
@@ -46,6 +47,42 @@ public class HyjkSvcImpl implements HyjkSvc {
   private static final String SD_QR = "https://push.showdoc.com.cn/server/api/wechat/getQrcodeUrl";
   private static final String SD_SCAN = "https://push.showdoc.com.cn/server/api/wechat/checkOrcodeStatus";
   private static final String SD_TOKEN = "https://push.showdoc.com.cn/server/api/push/getToken";
+  private static final Set<String> BASE_SECTION_FIELDS = Set.of(
+    "tbms",
+    "ltxgjg",
+    "tskg",
+    "sdurl",
+    "zmsjkg",
+    "tbjgkg",
+    "tbsmkg",
+    "tbsjmc",
+    "tbztkg",
+    "qzdqjg",
+    "klsjkg",
+    "qzkg",
+    "tgkg",
+    "flyskg",
+    "price_mode",
+    "auto_map_min_samples",
+    "auto_map_min_ratio"
+  );
+  private static final Set<String> SOURCES_SECTION_FIELDS = Set.of(
+    "hyid",
+    "huoyuan_listen",
+    "huoyuan_price_rate",
+    "huoyuan_category_price",
+    "huoyuan_price_add",
+    "huoyuan_category_add",
+    "huoyuan_klsj_map"
+  );
+  private static final Set<String> RULES_SECTION_FIELDS = Set.of(
+    "skip_rule",
+    "replace_rule",
+    "huoyuan_category_bind",
+    "add_prefix_enabled",
+    "add_prefix_by_category",
+    "add_prefix_rule"
+  );
 
   private final JdbcTemplate jdbc;
   private final ObjectMapper om;
@@ -116,6 +153,7 @@ public class HyjkSvcImpl implements HyjkSvc {
 
     Map<String, Object> ret = new LinkedHashMap<>();
     ret.put("data", data);
+    ret.put("all_fenlei", fenlei);
     ret.put("klsjkg", klsjkg);
     ret.put("qzkg", qzkg);
     ret.put("tgkg", tgkg);
@@ -151,6 +189,7 @@ public class HyjkSvcImpl implements HyjkSvc {
     if (trim(text(out.get("huoyuan_category_add"))) == null) {
       out.put("huoyuan_category_add", "{}");
     }
+    out.put("config_version", nz(trim(text(row.get("updated_at"))), ""));
     out.remove("id");
     out.remove("created_at");
     out.remove("updated_at");
@@ -161,109 +200,25 @@ public class HyjkSvcImpl implements HyjkSvc {
   @Override
   @Transactional
   public void saveConfig(Integer currentUid, Map<String, Object> payload) {
-    ensureAdmin(currentUid);
-    Map<String, Object> p = payload == null ? new LinkedHashMap<>() : payload;
+    saveConfigBySection(currentUid, payload, null);
+  }
 
-    String[] fields = {
-      "hyid",
-      "huoyuan_price_rate",
-      "huoyuan_category_price",
-      "huoyuan_category_bind",
-      "huoyuan_price_add",
-      "huoyuan_category_add",
-      "skip_rule",
-      "replace_rule",
-      "klsjkg",
-      "qzkg",
-      "tgkg",
-      "flyskg",
-      "price_mode",
-      "tbms",
-      "ltxgjg",
-      "tskg",
-      "sdurl",
-      "zmsjkg",
-      "tbjgkg",
-      "tbsmkg",
-      "tbsjmc",
-      "tbztkg",
-      "qzdqjg"
-    };
-    Map<String, String> v = new HashMap<>();
-    for (String f : fields) {
-      v.put(f, payloadText(p.get(f)));
-    }
+  @Override
+  @Transactional
+  public void saveBaseConfig(Integer currentUid, Map<String, Object> payload) {
+    saveConfigBySection(currentUid, payload, BASE_SECTION_FIELDS);
+  }
 
-    if (trim(v.get("hyid")) == null) {
-      Map<String, Object> listen = asMap(p.get("huoyuan_listen"));
-      List<String> ids = new ArrayList<>();
-      for (Map.Entry<String, Object> e : listen.entrySet()) {
-        if (toInt(e.getValue(), 0) == 1) {
-          ids.add(e.getKey());
-        }
-      }
-      v.put("hyid", String.join(",", ids));
-    }
+  @Override
+  @Transactional
+  public void saveSourcesConfig(Integer currentUid, Map<String, Object> payload) {
+    saveConfigBySection(currentUid, payload, SOURCES_SECTION_FIELDS);
+  }
 
-    int addPrefixEnabled = p.containsKey("add_prefix_enabled") ? toInt(p.get("add_prefix_enabled"), 0) : 0;
-    Map<String, Object> byCat = p.containsKey("add_prefix_by_category")
-      ? asMap(p.get("add_prefix_by_category"))
-      : new LinkedHashMap<>();
-
-    if (!p.containsKey("add_prefix_enabled") && !p.containsKey("add_prefix_by_category") && p.containsKey("add_prefix_rule")) {
-      Map<String, Object> old = asMap(p.get("add_prefix_rule"));
-      addPrefixEnabled = toInt(old.get("enabled"), 0);
-      byCat = asMap(old.get("by_category"));
-    }
-
-    int autoMinSamples = toInt(p.get("auto_map_min_samples"), 8);
-    double autoMinRatio = toDouble(p.get("auto_map_min_ratio"), 0.60);
-    Map<String, Object> klsjMap = asMap(p.get("huoyuan_klsj_map"));
-
-    jdbc.update("DELETE FROM qingka_wangke_class_config WHERE 1=1");
-    jdbc.update(
-      """
-      INSERT INTO qingka_wangke_class_config
-      (hyid,huoyuan_price_rate,huoyuan_category_price,huoyuan_category_bind,
-       huoyuan_price_add,huoyuan_category_add,
-       skip_rule,replace_rule,
-       klsjkg,qzkg,tgkg,flyskg,price_mode,
-       add_prefix_enabled,add_prefix_by_category,
-       auto_map_min_samples,auto_map_min_ratio,huoyuan_klsj_map,
-       tbms,ltxgjg,tskg,sdurl,zmsjkg,
-       tbjgkg,tbsmkg,tbsjmc,tbztkg,qzdqjg,remark)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-      """,
-      v.get("hyid"),
-      v.get("huoyuan_price_rate"),
-      v.get("huoyuan_category_price"),
-      v.get("huoyuan_category_bind"),
-      v.get("huoyuan_price_add"),
-      v.get("huoyuan_category_add"),
-      v.get("skip_rule"),
-      v.get("replace_rule"),
-      v.get("klsjkg"),
-      v.get("qzkg"),
-      v.get("tgkg"),
-      v.get("flyskg"),
-      v.get("price_mode"),
-      String.valueOf(addPrefixEnabled),
-      toJson(byCat),
-      autoMinSamples,
-      String.valueOf(autoMinRatio),
-      toJson(klsjMap),
-      v.get("tbms"),
-      v.get("ltxgjg"),
-      v.get("tskg"),
-      v.get("sdurl"),
-      v.get("zmsjkg"),
-      v.get("tbjgkg"),
-      v.get("tbsmkg"),
-      v.get("tbsjmc"),
-      v.get("tbztkg"),
-      v.get("qzdqjg"),
-      ""
-    );
+  @Override
+  @Transactional
+  public void saveRulesConfig(Integer currentUid, Map<String, Object> payload) {
+    saveConfigBySection(currentUid, payload, RULES_SECTION_FIELDS);
   }
 
   @Override
@@ -277,7 +232,7 @@ public class HyjkSvcImpl implements HyjkSvc {
   public Map<String, Object> getLogs(Integer currentUid, int page, int pageSize, String field, String kw) {
     ensureAdmin(currentUid);
     int p = Math.max(page, 1);
-    int s = Math.max(1, Math.min(pageSize, 5000));
+    int s = Math.max(1, Math.min(pageSize, 200));
     int offset = (p - 1) * s;
 
     String f = trim(field);
@@ -544,6 +499,21 @@ public class HyjkSvcImpl implements HyjkSvc {
   }
 
   @Override
+  public Map<String, Object> previewPrefixReplaceImpact(Integer currentUid) {
+    ensureAdmin(currentUid);
+    Map<String, Object> cfg = latestCfg();
+    if (cfg == null) {
+      return resultCounts(0, 0, 0, Collections.emptyList(), "no config found");
+    }
+    if (toInt(cfg.get("qzkg"), 1) != 1) {
+      return resultCounts(0, 0, 0, Collections.emptyList(), "prefix replace is disabled");
+    }
+    int all = countPrefixReplaceImpact(cfg);
+    String msg = all > 0 ? ("estimated affected products: " + all) : "no product would be changed";
+    return resultCounts(all, 0, 0, Collections.emptyList(), msg);
+  }
+
+  @Override
   public Map<String, Object> applyAddPrefixPreview(Integer currentUid, String name, String fenleiId) {
     ensureAdmin(currentUid);
     String safeName = trim(name);
@@ -571,6 +541,278 @@ public class HyjkSvcImpl implements HyjkSvc {
     ret.put("after", applyAddPrefixToName(safeName, safeFid, rule));
     ret.put("rule", rule);
     return ret;
+  }
+
+  private void saveConfigBySection(Integer currentUid, Map<String, Object> payload, Set<String> allowedFields) {
+    ensureAdmin(currentUid);
+    Map<String, Object> incoming = payload == null ? new LinkedHashMap<>() : payload;
+    Map<String, Object> latest = latestCfg();
+    ensureConfigVersionMatch(incoming, latest);
+    Map<String, Object> merged = mergeConfig(latest, incoming, allowedFields);
+    upsertConfig(latest, merged);
+  }
+
+  private void ensureConfigVersionMatch(Map<String, Object> incoming, Map<String, Object> latest) {
+    String expected = trim(text(incoming.get("config_version")));
+    if (expected == null) {
+      return;
+    }
+    String actual = latest == null ? "" : nz(trim(text(latest.get("updated_at"))), "");
+    if (!Objects.equals(expected, actual)) {
+      throw new HyjkBizEx(409, "配置已被其他管理员更新，请刷新后重试");
+    }
+  }
+
+  private Map<String, Object> mergeConfig(
+    Map<String, Object> latest,
+    Map<String, Object> incoming,
+    Set<String> allowedFields
+  ) {
+    Map<String, Object> merged = defaultCfg();
+    if (latest != null) {
+      merged.putAll(latest);
+    }
+    for (Map.Entry<String, Object> entry : incoming.entrySet()) {
+      String key = entry.getKey();
+      if (key == null || "config_version".equals(key)) {
+        continue;
+      }
+      if (allowedFields != null && !allowedFields.contains(key)) {
+        continue;
+      }
+      merged.put(key, entry.getValue());
+    }
+
+    boolean canWritePrefix = allowedFields == null || allowedFields.contains("add_prefix_rule");
+    boolean canWritePrefixNew = allowedFields == null ||
+      allowedFields.contains("add_prefix_enabled") ||
+      allowedFields.contains("add_prefix_by_category");
+    if (
+      canWritePrefix &&
+      canWritePrefixNew &&
+      !incoming.containsKey("add_prefix_enabled") &&
+      !incoming.containsKey("add_prefix_by_category") &&
+      incoming.containsKey("add_prefix_rule")
+    ) {
+      Map<String, Object> old = asMap(incoming.get("add_prefix_rule"));
+      merged.put("add_prefix_enabled", toInt(old.get("enabled"), 0));
+      merged.put("add_prefix_by_category", old.get("by_category"));
+    }
+
+    boolean canWriteHyid = allowedFields == null || allowedFields.contains("hyid");
+    boolean hasListen = incoming.containsKey("huoyuan_listen");
+    if (canWriteHyid && hasListen && trim(text(merged.get("hyid"))) == null) {
+      Map<String, Object> listen = asMap(incoming.get("huoyuan_listen"));
+      List<String> ids = new ArrayList<>();
+      for (Map.Entry<String, Object> e : listen.entrySet()) {
+        if (toInt(e.getValue(), 0) == 1) {
+          ids.add(e.getKey());
+        }
+      }
+      merged.put("hyid", String.join(",", ids));
+    }
+    return merged;
+  }
+
+  private void upsertConfig(Map<String, Object> latest, Map<String, Object> merged) {
+    String[] fields = {
+      "hyid",
+      "huoyuan_price_rate",
+      "huoyuan_category_price",
+      "huoyuan_category_bind",
+      "huoyuan_price_add",
+      "huoyuan_category_add",
+      "skip_rule",
+      "replace_rule",
+      "klsjkg",
+      "qzkg",
+      "tgkg",
+      "flyskg",
+      "price_mode",
+      "tbms",
+      "ltxgjg",
+      "tskg",
+      "sdurl",
+      "zmsjkg",
+      "tbjgkg",
+      "tbsmkg",
+      "tbsjmc",
+      "tbztkg",
+      "qzdqjg"
+    };
+
+    Map<String, String> v = new HashMap<>();
+    for (String f : fields) {
+      v.put(f, payloadText(merged.get(f)));
+    }
+
+    if (trim(v.get("hyid")) == null) {
+      Map<String, Object> listen = asMap(merged.get("huoyuan_listen"));
+      List<String> ids = new ArrayList<>();
+      for (Map.Entry<String, Object> e : listen.entrySet()) {
+        if (toInt(e.getValue(), 0) == 1) {
+          ids.add(e.getKey());
+        }
+      }
+      v.put("hyid", String.join(",", ids));
+    }
+
+    int addPrefixEnabled = toInt(merged.get("add_prefix_enabled"), 0);
+    Map<String, Object> byCat = asMap(merged.get("add_prefix_by_category"));
+    int autoMinSamples = toInt(merged.get("auto_map_min_samples"), 8);
+    double autoMinRatio = toDouble(merged.get("auto_map_min_ratio"), 0.60);
+    Map<String, Object> klsjMap = asMap(merged.get("huoyuan_klsj_map"));
+
+    Integer id = latest == null ? null : toInteger(latest.get("id"));
+    if (id == null) {
+      id = jdbc.queryForObject("SELECT id FROM qingka_wangke_class_config ORDER BY id DESC LIMIT 1", Integer.class);
+    }
+
+    if (id != null && id > 0) {
+      jdbc.update(
+        """
+        UPDATE qingka_wangke_class_config
+        SET hyid=?,huoyuan_price_rate=?,huoyuan_category_price=?,huoyuan_category_bind=?,
+            huoyuan_price_add=?,huoyuan_category_add=?,skip_rule=?,replace_rule=?,
+            klsjkg=?,qzkg=?,tgkg=?,flyskg=?,price_mode=?,
+            add_prefix_enabled=?,add_prefix_by_category=?,
+            auto_map_min_samples=?,auto_map_min_ratio=?,huoyuan_klsj_map=?,
+            tbms=?,ltxgjg=?,tskg=?,sdurl=?,zmsjkg=?,
+            tbjgkg=?,tbsmkg=?,tbsjmc=?,tbztkg=?,qzdqjg=?,remark=?
+        WHERE id=?
+        """,
+        v.get("hyid"),
+        v.get("huoyuan_price_rate"),
+        v.get("huoyuan_category_price"),
+        v.get("huoyuan_category_bind"),
+        v.get("huoyuan_price_add"),
+        v.get("huoyuan_category_add"),
+        v.get("skip_rule"),
+        v.get("replace_rule"),
+        v.get("klsjkg"),
+        v.get("qzkg"),
+        v.get("tgkg"),
+        v.get("flyskg"),
+        v.get("price_mode"),
+        String.valueOf(addPrefixEnabled),
+        toJson(byCat),
+        autoMinSamples,
+        String.valueOf(autoMinRatio),
+        toJson(klsjMap),
+        v.get("tbms"),
+        v.get("ltxgjg"),
+        v.get("tskg"),
+        v.get("sdurl"),
+        v.get("zmsjkg"),
+        v.get("tbjgkg"),
+        v.get("tbsmkg"),
+        v.get("tbsjmc"),
+        v.get("tbztkg"),
+        v.get("qzdqjg"),
+        "",
+        id
+      );
+      return;
+    }
+
+    jdbc.update(
+      """
+      INSERT INTO qingka_wangke_class_config
+      (hyid,huoyuan_price_rate,huoyuan_category_price,huoyuan_category_bind,
+       huoyuan_price_add,huoyuan_category_add,
+       skip_rule,replace_rule,
+       klsjkg,qzkg,tgkg,flyskg,price_mode,
+       add_prefix_enabled,add_prefix_by_category,
+       auto_map_min_samples,auto_map_min_ratio,huoyuan_klsj_map,
+       tbms,ltxgjg,tskg,sdurl,zmsjkg,
+       tbjgkg,tbsmkg,tbsjmc,tbztkg,qzdqjg,remark)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      """,
+      v.get("hyid"),
+      v.get("huoyuan_price_rate"),
+      v.get("huoyuan_category_price"),
+      v.get("huoyuan_category_bind"),
+      v.get("huoyuan_price_add"),
+      v.get("huoyuan_category_add"),
+      v.get("skip_rule"),
+      v.get("replace_rule"),
+      v.get("klsjkg"),
+      v.get("qzkg"),
+      v.get("tgkg"),
+      v.get("flyskg"),
+      v.get("price_mode"),
+      String.valueOf(addPrefixEnabled),
+      toJson(byCat),
+      autoMinSamples,
+      String.valueOf(autoMinRatio),
+      toJson(klsjMap),
+      v.get("tbms"),
+      v.get("ltxgjg"),
+      v.get("tskg"),
+      v.get("sdurl"),
+      v.get("zmsjkg"),
+      v.get("tbjgkg"),
+      v.get("tbsmkg"),
+      v.get("tbsjmc"),
+      v.get("tbztkg"),
+      v.get("qzdqjg"),
+      ""
+    );
+  }
+
+  private int countPrefixReplaceImpact(Map<String, Object> cfg) {
+    Set<Integer> hyids = parseCsvIntSet(text(cfg.get("hyid")));
+    if (hyids.isEmpty()) {
+      return 0;
+    }
+    Map<String, Object> replace = asMap(cfg.get("replace_rule"));
+    Map<String, Object> skipMap = asMap(cfg.get("skip_rule"));
+    int all = 0;
+    for (Integer hidInt : hyids) {
+      String hid = String.valueOf(hidInt);
+      List<Map<String, Object>> rules = normReplaceList(mapGet(replace, hid));
+      if (rules.isEmpty()) {
+        continue;
+      }
+      Map<String, Object> skip = asMap(mapGet(skipMap, hid));
+      Set<String> skipCid = toStringSet(skip.get("cidList"));
+      Set<String> skipFenlei = toStringSet(skip.get("fenleiList"));
+      long[] range = parseRange(skip.get("cidRange"));
+      boolean hasRange = range[0] <= range[1];
+      List<Map<String, Object>> classes = jdbc.queryForList(
+        "SELECT fenlei,noun,name FROM qingka_wangke_class WHERE docking=?",
+        hid
+      );
+      for (Map<String, Object> row : classes) {
+        String noun = text(row.get("noun")).trim();
+        String fenleiId = fid(row.get("fenlei"));
+        if (skipCid.contains(noun)) {
+          continue;
+        }
+        if (hasRange) {
+          long n = toLong(noun, Long.MIN_VALUE);
+          if (n != Long.MIN_VALUE && n >= range[0] && n <= range[1]) {
+            continue;
+          }
+        }
+        if (skipFenlei.contains(fenleiId)) {
+          continue;
+        }
+        String oldName = text(row.get("name"));
+        String newName = oldName;
+        for (Map<String, Object> rule : rules) {
+          String from = trim(text(rule.get("from")));
+          String to = text(rule.get("to")).trim();
+          if (from != null && newName.startsWith(from)) {
+            newName = to + newName.substring(from.length());
+          }
+        }
+        if (!Objects.equals(oldName, newName)) {
+          all++;
+        }
+      }
+    }
+    return all;
   }
 
   private Map<String, Object> waitResult(String status, String msg, Map<String, Object> raw) {
@@ -667,6 +909,7 @@ public class HyjkSvcImpl implements HyjkSvc {
   private Map<String, Object> defaultCfg() {
     Map<String, Object> d = new LinkedHashMap<>();
     d.put("hyid", "");
+    d.put("huoyuan_listen", "{}");
     d.put("huoyuan_price_rate", "{}");
     d.put("huoyuan_category_price", "{}");
     d.put("huoyuan_category_bind", "{}");
@@ -684,8 +927,17 @@ public class HyjkSvcImpl implements HyjkSvc {
     d.put("auto_map_min_samples", 8);
     d.put("auto_map_min_ratio", 0.60D);
     d.put("huoyuan_klsj_map", "{}");
+    d.put("tbms", "full");
+    d.put("tskg", 1);
     d.put("sdurl", "");
+    d.put("zmsjkg", 0);
+    d.put("tbjgkg", 1);
+    d.put("tbsmkg", 1);
+    d.put("tbsjmc", 0);
+    d.put("tbztkg", 1);
+    d.put("qzdqjg", 0);
     d.put("ltxgjg", 300);
+    d.put("config_version", "");
     return d;
   }
 
@@ -1006,8 +1258,18 @@ public class HyjkSvcImpl implements HyjkSvc {
 
   private void ensureAdmin(Integer uid) {
     ensureAuthenticated(uid);
-    if (!Integer.valueOf(1).equals(uid)) {
-      throw new HyjkBizEx(403, "No permission");
+    String placeholders = SUPER_ROLE_KEYS.stream().map(key -> "?").collect(Collectors.joining(","));
+    String sql =
+      "SELECT COUNT(1) FROM qingka_wangke_user_role ur "
+        + "JOIN qingka_wangke_role r ON r.id = ur.role_id "
+        + "WHERE ur.uid = ? AND r.status = 1 AND r.enabled = 1 "
+        + "AND UPPER(IFNULL(r.role_key, '')) IN (" + placeholders + ")";
+    List<Object> args = new ArrayList<>();
+    args.add(uid);
+    args.addAll(SUPER_ROLE_KEYS);
+    Long count = jdbc.queryForObject(sql, Long.class, args.toArray());
+    if (count == null || count <= 0) {
+      throw new HyjkBizEx(403, "No permission, super admin role required");
     }
   }
 }

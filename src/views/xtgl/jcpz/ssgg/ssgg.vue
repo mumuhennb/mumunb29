@@ -20,7 +20,7 @@
     <ElCard shadow="never" class="table-card art-table-card ssgg-table-card">
       <template #header>
         <div class="table-header">
-          <h3 class="table-title">系统公告列表</h3>
+          <h3 class="table-title">系统公告</h3>
           <ElTag type="success" effect="light">{{ pagination.total }} 条数据</ElTag>
         </div>
       </template>
@@ -206,7 +206,7 @@
 
   const pagination = reactive({
     current: 1,
-    size: 25,
+    size: 10,
     total: 0
   })
 
@@ -575,4 +575,3 @@
     }
   }
 </style>
-

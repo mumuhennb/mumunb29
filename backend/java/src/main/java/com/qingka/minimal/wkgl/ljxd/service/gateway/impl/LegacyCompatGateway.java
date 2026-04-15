@@ -14,6 +14,8 @@ public class LegacyCompatGateway implements OrderGateway {
   private static final Set<String> SUPPORTED = Set.of(
     "29",
     "xuemei",
+    "axx",
+    "aixuexi",
     "tom",
     "yqsl",
     "xg",
@@ -27,6 +29,8 @@ public class LegacyCompatGateway implements OrderGateway {
     "benz",
     "cy",
     "hzw",
+    "skyriver",
+    "tianhe",
     "xy"
   );
 

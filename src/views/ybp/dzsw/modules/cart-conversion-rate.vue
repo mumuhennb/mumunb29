@@ -2,11 +2,12 @@
   <ArtLineChartCard
     class="mb-5 max-sm:mb-4"
     :value="data.value"
-    label="购物车转化率"
+    label="本月订单完成率"
     :percentage="data.percentage"
     :height="13.5"
     :chartData="chartData"
     :showAreaColor="true"
+    :zeroAsEmpty="false"
   />
 </template>
 
@@ -17,7 +18,10 @@
 
   const props = defineProps<Props>()
   const data = computed(() => props.data)
-  const chartData = computed(() =>
-    Array.isArray(data.value.chartData) ? data.value.chartData : []
-  )
+  const chartData = computed(() => {
+    const list = Array.isArray(data.value.chartData) ? data.value.chartData : []
+    if (list.length > 0) return list
+    const fallback = Number(data.value.value || 0)
+    return [fallback, fallback]
+  })
 </script>

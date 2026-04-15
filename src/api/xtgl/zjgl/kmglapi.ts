@@ -36,7 +36,14 @@ export interface KmglUpdatePayload {
   status?: 0 | 1 | 2
 }
 
-export function fetchKmglList(params: { page: number; size: number }) {
+export function fetchKmglList(params: {
+  page: number
+  size: number
+  code?: string
+  user?: string
+  price?: string | number
+  status?: number
+}) {
   return request
     .get<KmglListResponse>({
       url: '/api/xtgl/zjgl/kmgl/list',
@@ -47,7 +54,7 @@ export function fetchKmglList(params: { page: number; size: number }) {
       records: pageData.list || [],
       total: Number(pageData.total || 0),
       current: Number(pageData.page || params.page || 1),
-      size: Number(pageData.size || params.size || 25)
+      size: Number(pageData.size || params.size || 10)
     }))
 }
 

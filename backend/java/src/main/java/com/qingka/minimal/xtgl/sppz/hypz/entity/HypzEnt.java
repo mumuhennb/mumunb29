@@ -3,6 +3,7 @@ package com.qingka.minimal.xtgl.sppz.hypz.entity;
 public class HypzEnt {
   private Integer hid;
   private String pt;
+  private String bizCategory;
   private String name;
   private String url;
   private String user;
@@ -12,6 +13,8 @@ public class HypzEnt {
   private String cookie;
   private String money;
   private String moneyyz;
+  private Integer orderSyncKg;
+  private String dakaGoodsPz;
   private String status;
   private String addtime;
   private String endtime;
@@ -30,6 +33,14 @@ public class HypzEnt {
 
   public void setPt(String pt) {
     this.pt = pt;
+  }
+
+  public String getBizCategory() {
+    return bizCategory;
+  }
+
+  public void setBizCategory(String bizCategory) {
+    this.bizCategory = bizCategory;
   }
 
   public String getName() {
@@ -102,6 +113,22 @@ public class HypzEnt {
 
   public void setMoneyyz(String moneyyz) {
     this.moneyyz = moneyyz;
+  }
+
+  public Integer getOrderSyncKg() {
+    return orderSyncKg;
+  }
+
+  public void setOrderSyncKg(Integer orderSyncKg) {
+    this.orderSyncKg = orderSyncKg;
+  }
+
+  public String getDakaGoodsPz() {
+    return dakaGoodsPz;
+  }
+
+  public void setDakaGoodsPz(String dakaGoodsPz) {
+    this.dakaGoodsPz = dakaGoodsPz;
   }
 
   public String getStatus() {

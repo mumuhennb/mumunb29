@@ -4,11 +4,15 @@ server:
     max-http-form-post-size: 10MB
 
 spring:
+  config:
+    # Allow installer-generated DB settings in ./config/installer-db.properties
+    # to act as runtime fallback when DB_* env vars are not provided.
+    import: optional:file:./config/installer-db.properties
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
-    url: jdbc:mysql://${DB_HOST:127.0.0.1}:${DB_PORT:3306}/${DB_NAME:2969925}?useUnicode=true&characterEncoding=UTF-8&connectionCollation=utf8mb4_unicode_ci&serverTimezone=Asia/Shanghai&useSSL=false
-    username: ${DB_USER:2969925}
-    password: ${DB_PASS:2969925}
+    url: jdbc:mysql://${DB_HOST:${db.host:127.0.0.1}}:${DB_PORT:${db.port:3306}}/${DB_NAME:${db.name:2969925}}?useUnicode=true&characterEncoding=UTF-8&connectionCollation=utf8mb4_unicode_ci&serverTimezone=Asia/Shanghai&useSSL=false
+    username: ${DB_USER:${db.user:2969925}}
+    password: ${DB_PASS:${db.password:2969925}}
     hikari:
       # Do not fail whole application startup when DB is temporarily unavailable.
       initialization-fail-timeout: -1
@@ -27,6 +31,11 @@ spring:
       database: ${REDIS_DB:0}
       password: ${REDIS_PASSWORD:}
       timeout: 3s
+  task:
+    scheduling:
+      pool:
+        size: ${SPRING_TASK_SCHEDULING_POOL_SIZE:8}
+      thread-name-prefix: dsrw-scheduler-
   jackson:
     time-zone: Asia/Shanghai
   servlet:
@@ -40,9 +49,20 @@ spring:
 
 logging:
   charset:
-    console: UTF-8
-    file: UTF-8
+    # 控制台编码默认使用 GBK，兼容当前 Windows 控制台，避免中文乱码。
+    # 如在 UTF-8 终端运行，可通过环境变量覆盖为 UTF-8。
+    console: ${LOG_CONSOLE_CHARSET:GBK}
+    file: ${LOG_FILE_CHARSET:UTF-8}
   level:
     root: info
     com.qingka.minimal: info
     io.lettuce.core.protocol.ConnectionWatchdog: error
+
+app:
+  dsrw:
+    log-cleanup:
+      enabled: ${DSRW_LOG_CLEANUP_ENABLED:true}
+      retention-days: ${DSRW_LOG_RETENTION_DAYS:30}
+      batch-size: ${DSRW_LOG_CLEANUP_BATCH_SIZE:500}
+      max-rounds: ${DSRW_LOG_CLEANUP_MAX_ROUNDS:20}
+      interval-ms: ${DSRW_LOG_CLEANUP_INTERVAL_MS:3600000}

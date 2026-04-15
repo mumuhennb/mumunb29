@@ -1,8 +1,8 @@
 <template>
   <ArtTimelineListCard
     :list="timelineData"
-    title="最近交易"
-    subtitle="今日订单动态"
+    title="最近订单"
+    subtitle="按时间倒序"
     class="h-[27.8rem] mb-5 max-sm:mb-4"
   />
 </template>

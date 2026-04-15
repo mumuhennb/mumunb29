@@ -102,7 +102,7 @@
 
   const pager = reactive({
     current: 1,
-    size: 20,
+    size: 10,
     total: 0
   })
 
@@ -138,7 +138,7 @@
       rows.value = res.records || []
       pager.total = Number(res.total || 0)
       pager.current = Number(res.current || 1)
-      pager.size = Number(res.size || 20)
+      pager.size = Number(res.size || 10)
     } finally {
       loading.value = false
     }
@@ -199,7 +199,7 @@
 
     .pager-wrap {
       display: flex;
-      justify-content: flex-end;
+      justify-content: center;
       margin-top: 12px;
     }
   }

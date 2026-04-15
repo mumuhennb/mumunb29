@@ -87,6 +87,7 @@ export interface LineChartProps extends BaseChartProps, AxisDisplayProps, Intera
   symbol?: SymbolType
   symbolSize?: number
   animationDelay?: number
+  realtimeMode?: boolean
 }
 
 export interface RadarDataItem {

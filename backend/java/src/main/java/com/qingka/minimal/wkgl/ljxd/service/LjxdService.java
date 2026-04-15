@@ -16,6 +16,8 @@ public interface LjxdService {
 
   LegacyResult getClassListForBatch(Integer uid);
 
+  LegacyResult getCommonClassList(Integer uid, Integer limit);
+
   LegacyResult getFavoriteCidList(Integer uid);
 
   LegacyResult toggleFavorite(Integer uid, OrderFavoriteToggleRequest request);

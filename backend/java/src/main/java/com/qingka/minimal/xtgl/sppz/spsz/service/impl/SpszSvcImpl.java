@@ -1,5 +1,6 @@
 package com.qingka.minimal.xtgl.sppz.spsz.service.impl;
 
+import com.qingka.minimal.security.AdminRoleSupport;
 import com.qingka.minimal.xtgl.sppz.spsz.exception.SpszBizEx;
 import com.qingka.minimal.xtgl.sppz.spsz.service.SpszSvc;
 import java.math.BigDecimal;
@@ -28,9 +29,11 @@ public class SpszSvcImpl implements SpszSvc {
   private static final DateTimeFormatter DATETIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
   private final JdbcTemplate jdbc;
+  private final AdminRoleSupport adminRoleSupport;
 
-  public SpszSvcImpl(JdbcTemplate jdbcTemplate) {
+  public SpszSvcImpl(JdbcTemplate jdbcTemplate, AdminRoleSupport adminRoleSupport) {
     this.jdbc = jdbcTemplate;
+    this.adminRoleSupport = adminRoleSupport;
   }
 
   @Override
@@ -1092,7 +1095,7 @@ public class SpszSvcImpl implements SpszSvc {
 
   private void ensureAdmin(Integer currentUid) {
     ensureAuthenticated(currentUid);
-    if (!Integer.valueOf(1).equals(currentUid)) {
+    if (!adminRoleSupport.isAdminOrSuper(currentUid)) {
       throw new SpszBizEx(403, "No permission");
     }
   }

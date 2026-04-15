@@ -1,20 +1,88 @@
 ﻿<template>
   <div class="hyjk-page" v-loading="loading">
+    <ElAlert
+      v-if="hasUnsavedChanges"
+      title="当前有未保存变更，离开页面前请先保存。"
+      type="warning"
+      :closable="false"
+      show-icon
+      class="dirty-alert"
+    />
 
-    <ElCard shadow="never" class="content-card">
+    <ElRow :gutter="12" class="summary-row">
+      <ElCol :xs="24" :sm="12" :md="6">
+        <ElCard shadow="never" class="summary-card">
+          <div class="summary-label">货源总数</div>
+          <div class="summary-value">{{ sourceStats.total }}</div>
+        </ElCard>
+      </ElCol>
+      <ElCol :xs="24" :sm="12" :md="6">
+        <ElCard shadow="never" class="summary-card">
+          <div class="summary-label">监听中货源</div>
+          <div class="summary-value text-primary">{{ sourceStats.listening }}</div>
+        </ElCard>
+      </ElCol>
+      <ElCol :xs="24" :sm="12" :md="6">
+        <ElCard shadow="never" class="summary-card">
+          <div class="summary-label">待保存分区</div>
+          <div class="summary-value text-warning">{{ sourceStats.pendingSections }}</div>
+        </ElCard>
+      </ElCol>
+      <ElCol :xs="24" :sm="12" :md="6">
+        <ElCard shadow="never" class="summary-card">
+          <div class="summary-label">最近日志时间</div>
+          <div class="summary-sub">{{ sourceStats.lastLogTime }}</div>
+        </ElCard>
+      </ElCol>
+    </ElRow>
+
+    <ElCard shadow="never" class="content-card art-table-card">
       <div class="section-title">全局同步参数</div>
       <div class="switch-grid">
-        <div class="switch-item"><span>推送变更</span><ElSwitch v-model="config.tskg" :active-value="1" :inactive-value="0" /></div>
-        <div class="switch-item"><span>下架180天删除</span><ElSwitch v-model="config.zmsjkg" :active-value="1" :inactive-value="0" /></div>
-        <div class="switch-item"><span>同步价格</span><ElSwitch v-model="config.tbjgkg" :active-value="1" :inactive-value="0" /></div>
-        <div class="switch-item"><span>同步说明</span><ElSwitch v-model="config.tbsmkg" :active-value="1" :inactive-value="0" /></div>
-        <div class="switch-item"><span>同步商品名称</span><ElSwitch v-model="config.tbsjmc" :active-value="1" :inactive-value="0" /></div>
-        <div class="switch-item"><span>同步上下架</span><ElSwitch v-model="config.tbztkg" :active-value="1" :inactive-value="0" /></div>
-        <div class="switch-item"><span>奸商模式</span><ElSwitch v-model="config.qzdqjg" :active-value="1" :inactive-value="0" /></div>
-        <div class="switch-item"><span>克隆上架(全局)</span><ElSwitch v-model="config.klsjkg" :active-value="1" :inactive-value="0" /></div>
-        <div class="switch-item"><span>启用前缀替换</span><ElSwitch v-model="config.qzkg" :active-value="1" :inactive-value="0" /></div>
-        <div class="switch-item"><span>启用跳过规则</span><ElSwitch v-model="config.tgkg" :active-value="1" :inactive-value="0" /></div>
-        <div class="switch-item"><span>分类映射开关</span><ElSwitch v-model="config.flyskg" :active-value="1" :inactive-value="0" /></div>
+        <div class="switch-item"
+          ><span>推送变更</span
+          ><ElSwitch v-model="config.tskg" :active-value="1" :inactive-value="0"
+        /></div>
+        <div class="switch-item"
+          ><span>下架180天删除</span
+          ><ElSwitch v-model="config.zmsjkg" :active-value="1" :inactive-value="0"
+        /></div>
+        <div class="switch-item"
+          ><span>同步价格</span
+          ><ElSwitch v-model="config.tbjgkg" :active-value="1" :inactive-value="0"
+        /></div>
+        <div class="switch-item"
+          ><span>同步说明</span
+          ><ElSwitch v-model="config.tbsmkg" :active-value="1" :inactive-value="0"
+        /></div>
+        <div class="switch-item"
+          ><span>同步商品名称</span
+          ><ElSwitch v-model="config.tbsjmc" :active-value="1" :inactive-value="0"
+        /></div>
+        <div class="switch-item"
+          ><span>同步上下架</span
+          ><ElSwitch v-model="config.tbztkg" :active-value="1" :inactive-value="0"
+        /></div>
+        <div class="switch-item"
+          ><span>奸商模式</span
+          ><ElSwitch v-model="config.qzdqjg" :active-value="1" :inactive-value="0"
+        /></div>
+        <div class="switch-item"
+          ><span>克隆上架(全局)</span
+          ><ElSwitch v-model="config.klsjkg" :active-value="1" :inactive-value="0"
+        /></div>
+        <div class="switch-item"
+          ><span>启用前缀替换</span
+          ><ElSwitch v-model="config.qzkg" :active-value="1" :inactive-value="0"
+        /></div>
+        <div class="switch-item"
+          ><span>启用跳过规则</span
+          ><ElSwitch v-model="config.tgkg" :active-value="1" :inactive-value="0"
+        /></div>
+        <div class="switch-item"
+          ><span>分类映射开关</span
+          ><ElSwitch v-model="config.flyskg" :active-value="1" :inactive-value="0"
+        /></div>
       </div>
 
       <ElRow :gutter="12" class="number-row">
@@ -25,12 +93,23 @@
         </ElCol>
         <ElCol :xs="24" :md="6">
           <ElFormItem label="自动映射最小样本">
-            <ElInputNumber v-model="config.auto_map_min_samples" :min="0" :step="1" class="w-full" />
+            <ElInputNumber
+              v-model="config.auto_map_min_samples"
+              :min="0"
+              :step="1"
+              class="w-full"
+            />
           </ElFormItem>
         </ElCol>
         <ElCol :xs="24" :md="6">
           <ElFormItem label="自动映射纯度阈值">
-            <ElInputNumber v-model="config.auto_map_min_ratio" :min="0" :max="1" :step="0.01" class="w-full" />
+            <ElInputNumber
+              v-model="config.auto_map_min_ratio"
+              :min="0"
+              :max="1"
+              :step="0.01"
+              class="w-full"
+            />
           </ElFormItem>
         </ElCol>
         <ElCol :xs="24" :md="6">
@@ -46,31 +125,83 @@
 
       <div class="showdoc-row">
         <span class="showdoc-label">ShowDoc 推送地址</span>
-        <ElInput v-model="config.sdurl" placeholder="请输入 ShowDoc 推送地址" />
-        <ElButton size="small" type="success" :loading="showdocTestLoading" @click="testShowdocUrl">
-          推送测试        </ElButton>
-        <ElButton size="small" type="primary" plain @click="openShowdocBindDialog">扫码绑定</ElButton>
+        <ElInput
+          v-model="config.sdurl"
+          class="showdoc-input"
+          placeholder="请输入 ShowDoc 推送地址"
+        />
+        <div class="showdoc-actions">
+          <ElButton
+            type="success"
+            class="showdoc-btn"
+            :loading="showdocTestLoading"
+            @click="testShowdocUrl"
+          >
+            推送测试
+          </ElButton>
+          <ElButton type="primary" plain class="showdoc-btn" @click="openShowdocBindDialog">
+            扫码绑定
+          </ElButton>
+        </div>
       </div>
 
       <div class="inline-actions">
-        <ElButton type="warning" :loading="prefixExecLoading" @click="executePrefixReplace">执行前缀替换</ElButton>
+        <ElSpace wrap>
+          <ElButton type="primary" :loading="isSaving('base')" @click="saveBaseConf"
+            >保存全局参数</ElButton
+          >
+          <ElTag v-if="baseSectionDirty" type="warning" effect="plain">全局参数未保存</ElTag>
+          <ElButton type="warning" :loading="prefixExecLoading" @click="executePrefixReplace"
+            >执行前缀替换</ElButton
+          >
+        </ElSpace>
       </div>
     </ElCard>
 
-    <ElCard shadow="never" class="table-card">
+    <ElCard shadow="never" class="table-card art-table-card hyjk-source-card">
       <template #header>
         <div class="table-header">
           <h3 class="table-title">货源配置</h3>
-          <ElTag type="success" effect="light">{{ huoyuans.length }} 个货源</ElTag>
+          <ElTag type="success" effect="light"
+            >{{ filteredHuoyuans.length }} / {{ huoyuans.length }} 个货源</ElTag
+          >
         </div>
       </template>
 
-      <ElTable :data="huoyuans" border size="small" row-key="hid">
+      <ArtTableHeader
+        :loading="loading"
+        layout="refresh,size,fullscreen,settings"
+        fullClass="hyjk-source-card"
+        @refresh="refreshSourceData"
+      >
+        <template #left>
+          <div class="source-toolbar">
+            <ElInput
+              v-model.trim="sourceKeyword"
+              clearable
+              class="source-input"
+              placeholder="搜索货源名称 / HID"
+            />
+            <ElSelect v-model="sourceListenFilter" class="source-select">
+              <ElOption label="全部状态" value="all" />
+              <ElOption label="监听中" value="on" />
+              <ElOption label="未监听" value="off" />
+            </ElSelect>
+            <ElButton @click="resetSourceFilter">重置筛选</ElButton>
+          </div>
+        </template>
+      </ArtTableHeader>
+
+      <ElTable :data="filteredHuoyuans" :border="true" :size="tableSize" row-key="hid">
         <ElTableColumn label="货源ID" prop="hid" width="90" align="center" />
         <ElTableColumn label="货源名称" prop="name" min-width="140" align="center" />
         <ElTableColumn label="监听" width="90" align="center">
           <template #default="{ row }">
-            <ElSwitch v-model="hyListenMap[hidKey(row.hid)]" :active-value="1" :inactive-value="0" />
+            <ElSwitch
+              v-model="hyListenMap[hidKey(row.hid)]"
+              :active-value="1"
+              :inactive-value="0"
+            />
           </template>
         </ElTableColumn>
         <ElTableColumn label="克隆上架" width="96" align="center">
@@ -80,13 +211,17 @@
         </ElTableColumn>
         <ElTableColumn label="价格(倍数/加额)" min-width="150" align="center">
           <template #default="{ row }">
-            <span class="mono">{{ jgbsMap[hidKey(row.hid)] || 0 }} / +{{ jgjeMap[hidKey(row.hid)] || 0 }}</span>
+            <span class="mono"
+              >{{ jgbsMap[hidKey(row.hid)] || 0 }} / +{{ jgjeMap[hidKey(row.hid)] || 0 }}</span
+            >
           </template>
         </ElTableColumn>
         <ElTableColumn label="操作" width="360" align="center">
           <template #default="{ row }">
             <ElSpace wrap>
-              <ElButton size="small" type="primary" plain @click.stop="openPriceDialog(row)">设置价格</ElButton>
+              <ElButton size="small" type="primary" plain @click.stop="openPriceDialog(row)"
+                >设置价格</ElButton
+              >
               <ElButton
                 size="small"
                 type="primary"
@@ -96,19 +231,42 @@
               >
                 货源配置
               </ElButton>
-              <ElButton size="small" type="info" plain @click.stop="openViewCatsDialog(row)">查看分类</ElButton>
+              <ElButton size="small" type="info" plain @click.stop="openViewCatsDialog(row)"
+                >查看分类</ElButton
+              >
             </ElSpace>
           </template>
         </ElTableColumn>
       </ElTable>
 
       <div class="config-actions">
-        <ElButton type="primary" size="default" :loading="saveLoading" @click="saveConf">保存全部配置</ElButton>
-        <ElButton type="danger" plain size="default" @click="onClearAllConfig">一键清空</ElButton>
+        <ElSpace wrap>
+          <ElButton
+            type="primary"
+            size="default"
+            :loading="isSaving('sources')"
+            @click="saveSourcesConf"
+            >保存货源配置</ElButton
+          >
+          <ElTag v-if="sourcesSectionDirty" type="warning" effect="plain">货源配置未保存</ElTag>
+          <ElButton
+            type="primary"
+            plain
+            size="default"
+            :loading="isSaving('rules')"
+            @click="saveRulesConf"
+            >保存规则配置</ElButton
+          >
+          <ElTag v-if="rulesSectionDirty" type="warning" effect="plain">规则配置未保存</ElTag>
+          <ElButton type="success" size="default" :loading="isSaving('all')" @click="saveConf"
+            >保存全部配置</ElButton
+          >
+          <ElButton type="danger" plain size="default" @click="onClearAllConfig">一键清空</ElButton>
+        </ElSpace>
       </div>
     </ElCard>
 
-    <ElCard shadow="never" class="table-card">
+    <ElCard shadow="never" class="table-card art-table-card hyjk-log-card">
       <template #header>
         <div class="table-header">
           <h3 class="table-title">变更日志</h3>
@@ -116,77 +274,68 @@
         </div>
       </template>
 
-      <div class="log-toolbar">
-        <ElSelect v-model="searchField" placeholder="字段" clearable class="w-160">
-          <ElOption v-for="opt in searchFieldOptions" :key="opt.value" :label="opt.label" :value="opt.value" />
-        </ElSelect>
-        <ElInput v-model="searchKeyword" clearable placeholder="输入关键词" class="w-260" @keyup.enter="onLogSearch">
-          <template #append>
-            <ElButton @click="onLogSearch">搜索</ElButton>
-          </template>
-        </ElInput>
-      </div>
+      <ArtTableHeader
+        :loading="logLoading"
+        layout="refresh,size,fullscreen,settings"
+        fullClass="hyjk-log-card"
+        @refresh="refreshLogs"
+      >
+        <template #left>
+          <div class="log-toolbar">
+            <ElSelect v-model="searchField" placeholder="字段" clearable class="w-160">
+              <ElOption
+                v-for="opt in searchFieldOptions"
+                :key="opt.value"
+                :label="opt.label"
+                :value="opt.value"
+              />
+            </ElSelect>
+            <ElInput
+              v-model="searchKeyword"
+              clearable
+              placeholder="输入关键词（自动防抖搜索）"
+              class="w-260"
+              @keyup.enter="onLogSearch"
+            />
+            <ElButton type="primary" plain @click="onLogSearch">立即搜索</ElButton>
+            <ElButton @click="resetLogSearch">重置</ElButton>
+          </div>
+        </template>
+      </ArtTableHeader>
 
-      <ElTable :data="logs" border size="small" v-loading="logLoading">
-        <ElTableColumn label="ID" prop="id" width="70" align="center" />
-        <ElTableColumn label="商品ID" prop="product_id" width="90" align="center" />
-        <ElTableColumn label="货源名称" prop="huoyuan_name" min-width="120" align="center" />
-        <ElTableColumn label="分类名称" prop="fenlei_name" min-width="120" align="center" />
-        <ElTableColumn label="商品名称" prop="platform_name" min-width="140" align="center" />
-        <ElTableColumn label="动作" prop="action" width="90" align="center" />
+      <ArtTable
+        row-key="id"
+        :loading="logLoading"
+        :data="logs"
+        :columns="logTableColumns"
+        :pagination="logPagination"
+        empty-text="暂无日志数据"
+        empty-height="320px"
+        @pagination:current-change="onLogPageChange"
+        @pagination:size-change="onLogPageSizeChange"
+      >
+        <template #data_before="{ row }">
+          <div class="log-content-cell" v-html="formatLogCellHTML(row.data_before)"></div>
+        </template>
 
-        <ElTableColumn label="变更前" min-width="180" align="center">
-          <template #default="{ row }">
-            <ElPopover placement="top" trigger="hover" :width="420">
-              <div class="popover-text" v-html="formatLogCellHTML(row.data_before)"></div>
-              <template #reference>
-                <span class="cell-clip">{{ shortPreview(row.data_before, 40) }}</span>
-              </template>
-            </ElPopover>
-          </template>
-        </ElTableColumn>
+        <template #data_after="{ row }">
+          <div class="log-content-cell" v-html="formatLogCellHTML(row.data_after)"></div>
+        </template>
 
-        <ElTableColumn label="变更后" min-width="180" align="center">
-          <template #default="{ row }">
-            <ElPopover placement="top" trigger="hover" :width="420">
-              <div class="popover-text" v-html="formatLogCellHTML(row.data_after)"></div>
-              <template #reference>
-                <span class="cell-clip">{{ shortPreview(row.data_after, 40) }}</span>
-              </template>
-            </ElPopover>
-          </template>
-        </ElTableColumn>
+        <template #remark="{ row }">
+          <ElButton link type="primary" @click.stop="openLogDialog('备注', row.remark)"
+            >查看</ElButton
+          >
+        </template>
 
-        <ElTableColumn label="时间" prop="op_time" min-width="160" align="center" />
-        <ElTableColumn label="备注" width="88" align="center">
-          <template #default="{ row }">
-            <ElButton link type="primary" @click.stop="openLogDialog('备注', row.remark)">查看</ElButton>
-          </template>
-        </ElTableColumn>
-        <ElTableColumn label="推送状态" width="90" align="center">
-          <template #default="{ row }">
-            <ElTag v-if="row.push_status == 1" type="success" size="small">成功</ElTag>
-            <ElTag v-else-if="row.push_status == 0" type="danger" size="small">失败</ElTag>
-            <ElTag v-else-if="row.push_status == 2" type="warning" size="small">跳过</ElTag>
-            <ElTag v-else-if="row.push_status == 3" type="info" size="small">手动</ElTag>
-            <ElTag v-else size="small">未知</ElTag>
-          </template>
-        </ElTableColumn>
-        <ElTableColumn label="操作人" prop="operator" min-width="100" align="center" />
-      </ElTable>
-
-      <div class="pager-wrap">
-        <ElPagination
-          background
-          layout="prev, pager, next, jumper, ->, total, sizes"
-          :total="logTotal"
-          :page-size="logPageSize"
-          :current-page="logPage"
-          :page-sizes="[10, 15, 20, 30, 50]"
-          @current-change="onLogPageChange"
-          @size-change="onLogPageSizeChange"
-        />
-      </div>
+        <template #push_status="{ row }">
+          <ElTag v-if="row.push_status == 1" type="success" size="small">成功</ElTag>
+          <ElTag v-else-if="row.push_status == 0" type="danger" size="small">失败</ElTag>
+          <ElTag v-else-if="row.push_status == 2" type="warning" size="small">跳过</ElTag>
+          <ElTag v-else-if="row.push_status == 3" type="info" size="small">手动</ElTag>
+          <ElTag v-else size="small">未知</ElTag>
+        </template>
+      </ArtTable>
     </ElCard>
 
     <ElDialog
@@ -202,14 +351,24 @@
       <ElTabs v-model="unifiedActiveTab" class="dialog-tabs">
         <ElTabPane label="对标分类" name="map">
           <div class="tab-pane-wrap">
-            <div class="tab-header-tips">同一本站分类可绑定多个货源，并分别填写上游分类 ID（空格/逗号/分号/换行自动分割）。</div>
+            <div class="tab-header-tips"
+              >同一本站分类可绑定多个货源，并分别填写上游分类
+              ID（空格/逗号/分号/换行自动分割）。</div
+            >
             <div class="dialog-toolbar">
-              <ElInput v-model="mapKeyword" clearable class="toolbar-input" placeholder="搜索本地分类/ID" />
+              <ElInput
+                v-model="mapKeyword"
+                clearable
+                class="toolbar-input"
+                placeholder="搜索本地分类/ID"
+              />
               <div class="toolbar-switch">
                 <span class="mini-label">仅看已配置</span>
                 <ElSwitch v-model="mapOnlyConfigured" />
               </div>
-              <ElTag type="info" effect="light" class="toolbar-count">{{ mapRowsFiltered.length }} / {{ mapRows.length }}</ElTag>
+              <ElTag type="info" effect="light" class="toolbar-count"
+                >{{ mapRowsFiltered.length }} / {{ mapRows.length }}</ElTag
+              >
             </div>
             <ElScrollbar class="dialog-scrollbar" max-height="52vh">
               <div class="table-wrap">
@@ -236,7 +395,12 @@
                           style="width: 240px"
                           @change="onMapRowHidsChange(row)"
                         >
-                          <ElOption v-for="opt in row._hidOptions" :key="opt.value" :label="opt.label" :value="opt.value" />
+                          <ElOption
+                            v-for="opt in row._hidOptions"
+                            :key="opt.value"
+                            :label="opt.label"
+                            :value="opt.value"
+                          />
                         </ElSelect>
                       </td>
                       <td>
@@ -246,7 +410,12 @@
                               <span class="mini-label">货源</span>
                               <span class="hid-tag">{{ findHidLabel(row._hidOptions, hid) }}</span>
                               <div class="tag-editor">
-                                <ElTag v-for="(v, idx) in row.upstreamArr[hid]" :key="idx" closable @close="removeOneId(row, hid, idx)">
+                                <ElTag
+                                  v-for="(v, idx) in row.upstreamArr[hid]"
+                                  :key="idx"
+                                  closable
+                                  @close="removeOneId(row, hid, idx)"
+                                >
                                   {{ v }}
                                 </ElTag>
                                 <ElInput
@@ -259,8 +428,19 @@
                               </div>
                             </div>
                             <div class="tag-buttons">
-                              <ElButton size="small" type="primary" @click="addIdsFromDraft(row, hid)">添加</ElButton>
-                              <ElButton size="small" type="warning" plain @click="clearIds(row, hid)">清空</ElButton>
+                              <ElButton
+                                size="small"
+                                type="primary"
+                                @click="addIdsFromDraft(row, hid)"
+                                >添加</ElButton
+                              >
+                              <ElButton
+                                size="small"
+                                type="warning"
+                                plain
+                                @click="clearIds(row, hid)"
+                                >清空</ElButton
+                              >
                             </div>
                           </div>
                         </div>
@@ -284,9 +464,17 @@
                 <ElInput v-model="row.from" placeholder="上游前缀" />
                 <span class="mid">→</span>
                 <ElInput v-model="row.to" placeholder="替换为（可留空）" />
-                <ElButton v-if="prefixRows.length > 1" size="small" type="danger" @click="prefixRows.splice(idx, 1)">删除</ElButton>
+                <ElButton
+                  v-if="prefixRows.length > 1"
+                  size="small"
+                  type="danger"
+                  @click="prefixRows.splice(idx, 1)"
+                  >删除</ElButton
+                >
               </div>
-              <ElButton size="small" type="primary" @click="prefixRows.push({ from: '', to: '' })">新增规则</ElButton>
+              <ElButton size="small" type="primary" @click="prefixRows.push({ from: '', to: '' })"
+                >新增规则</ElButton
+              >
             </div>
 
             <div class="tab-header-tips with-gap">
@@ -295,12 +483,19 @@
               <span class="muted">开启后会按分类在名称开头追加前缀（若已存在则不重复）。</span>
             </div>
             <div class="dialog-toolbar">
-              <ElInput v-model="prefixKeyword" clearable class="toolbar-input" placeholder="搜索本地分类/ID" />
+              <ElInput
+                v-model="prefixKeyword"
+                clearable
+                class="toolbar-input"
+                placeholder="搜索本地分类/ID"
+              />
               <div class="toolbar-switch">
                 <span class="mini-label">仅看已启用</span>
                 <ElSwitch v-model="prefixOnlyConfigured" />
               </div>
-              <ElTag type="info" effect="light" class="toolbar-count">{{ prefixFenleiFiltered.length }} / {{ allLocalFenlei.length }}</ElTag>
+              <ElTag type="info" effect="light" class="toolbar-count"
+                >{{ prefixFenleiFiltered.length }} / {{ allLocalFenlei.length }}</ElTag
+              >
             </div>
             <ElScrollbar class="dialog-scrollbar" max-height="48vh">
               <div class="table-wrap">
@@ -316,7 +511,11 @@
                     <tr v-for="c in prefixFenleiFiltered" :key="c.id">
                       <td>{{ c.name }}</td>
                       <td>
-                        <ElSwitch v-model="getAddPrefixItem(c.id).enabled" :active-value="1" :inactive-value="0" />
+                        <ElSwitch
+                          v-model="getAddPrefixItem(c.id).enabled"
+                          :active-value="1"
+                          :inactive-value="0"
+                        />
                       </td>
                       <td>
                         <ElInput
@@ -343,21 +542,45 @@
             <tbody>
               <tr>
                 <th style="width: 160px">跳过 cid</th>
-                <td><ElInput v-model="skipTemp.cidListStr" placeholder="如 101 105 110（空格/逗号分隔）" /></td>
+                <td
+                  ><ElInput
+                    v-model="skipTemp.cidListStr"
+                    placeholder="如 101 105 110（空格/逗号分隔）"
+                /></td>
               </tr>
               <tr>
                 <th>跳过 cid 区间</th>
                 <td class="range-row">
-                  <ElInputNumber v-model="skipTemp.cidRangeStart" :controls="true" style="width: 130px" />
+                  <ElInputNumber
+                    v-model="skipTemp.cidRangeStart"
+                    :controls="true"
+                    style="width: 130px"
+                  />
                   <span>~</span>
-                  <ElInputNumber v-model="skipTemp.cidRangeEnd" :controls="true" style="width: 130px" />
+                  <ElInputNumber
+                    v-model="skipTemp.cidRangeEnd"
+                    :controls="true"
+                    style="width: 130px"
+                  />
                 </td>
               </tr>
               <tr>
                 <th>跳过本地分类</th>
                 <td>
-                  <ElSelect v-model="skipTemp.fenleiList" multiple clearable filterable style="width: 100%" placeholder="选择分类">
-                    <ElOption v-for="f in allLocalFenlei" :key="f.id" :label="f.name" :value="String(f.id)" />
+                  <ElSelect
+                    v-model="skipTemp.fenleiList"
+                    multiple
+                    clearable
+                    filterable
+                    style="width: 100%"
+                    placeholder="选择分类"
+                  >
+                    <ElOption
+                      v-for="f in allLocalFenlei"
+                      :key="f.id"
+                      :label="f.name"
+                      :value="String(f.id)"
+                    />
                   </ElSelect>
                 </td>
               </tr>
@@ -367,14 +590,23 @@
 
         <ElTabPane label="分类价格" name="price">
           <div class="tab-pane-wrap">
-            <div class="tab-header-tips">未设置分类默认使用该货源“价格倍数”。当前默认倍数：{{ currentDialogMainRate }}</div>
+            <div class="tab-header-tips"
+              >未设置分类默认使用该货源“价格倍数”。当前默认倍数：{{ currentDialogMainRate }}</div
+            >
             <div class="dialog-toolbar">
-              <ElInput v-model="priceKeyword" clearable class="toolbar-input" placeholder="搜索分类名称/ID" />
+              <ElInput
+                v-model="priceKeyword"
+                clearable
+                class="toolbar-input"
+                placeholder="搜索分类名称/ID"
+              />
               <div class="toolbar-switch">
                 <span class="mini-label">仅看已改价</span>
                 <ElSwitch v-model="priceOnlyChanged" />
               </div>
-              <ElTag type="info" effect="light" class="toolbar-count">{{ priceRowsFiltered.length }} / {{ priceRows.length }}</ElTag>
+              <ElTag type="info" effect="light" class="toolbar-count"
+                >{{ priceRowsFiltered.length }} / {{ priceRows.length }}</ElTag
+              >
             </div>
             <ElScrollbar class="dialog-scrollbar" max-height="52vh">
               <div class="table-wrap">
@@ -385,7 +617,13 @@
                   <tbody>
                     <tr v-for="r in priceRowsFiltered" :key="r.fenlei_id">
                       <td>{{ r.fenlei_name }}</td>
-                      <td><ElInputNumber v-model="r.rate" :step="0.01" :controls="true" style="width: 160px" /></td>
+                      <td
+                        ><ElInputNumber
+                          v-model="r.rate"
+                          :step="0.01"
+                          :controls="true"
+                          style="width: 160px"
+                      /></td>
                     </tr>
                     <tr v-if="!priceRowsFiltered.length">
                       <td colspan="2"><div class="empty-row">暂无匹配数据</div></td>
@@ -403,10 +641,21 @@
       </template>
     </ElDialog>
 
-    <ElDialog v-model="priceDialogVisible" :title="priceDlgName + ' - 价格配置'" :width="getSmallDialogWidth()" append-to-body destroy-on-close>
+    <ElDialog
+      v-model="priceDialogVisible"
+      :title="priceDlgName + ' - 价格配置'"
+      :width="getSmallDialogWidth()"
+      append-to-body
+      destroy-on-close
+    >
       <ElForm label-position="left" label-width="100px">
         <ElFormItem label="价格倍数">
-          <ElInputNumber v-model="priceDlgRate" :step="0.01" :controls="true" style="width: 180px" />
+          <ElInputNumber
+            v-model="priceDlgRate"
+            :step="0.01"
+            :controls="true"
+            style="width: 180px"
+          />
         </ElFormItem>
         <ElFormItem label="价格加额">
           <ElInputNumber v-model="priceDlgAdd" :step="0.01" :controls="true" style="width: 180px" />
@@ -418,12 +667,20 @@
       </template>
     </ElDialog>
 
-    <ElDialog v-model="viewCatsDialog" :title="viewCatsName + ' 分类查看'" :width="getSmallDialogWidth()" append-to-body destroy-on-close>
+    <ElDialog
+      v-model="viewCatsDialog"
+      :title="viewCatsName + ' 分类查看'"
+      :width="getSmallDialogWidth()"
+      append-to-body
+      destroy-on-close
+    >
       <div class="dual-col">
         <div class="dual-box">
           <div class="dual-title">跳过分类</div>
           <div v-if="viewCatsSkip.length">
-            <div v-for="fid in viewCatsSkip" :key="fid" class="line-item">[{{ fid }}] {{ getLocalFenleiName(fid) }}</div>
+            <div v-for="fid in viewCatsSkip" :key="fid" class="line-item"
+              >[{{ fid }}] {{ getLocalFenleiName(fid) }}</div
+            >
           </div>
           <div v-else class="muted">暂无</div>
         </div>
@@ -437,7 +694,13 @@
       </template>
     </ElDialog>
 
-    <ElDialog v-model="showdocBindDialog" title="绑定 ShowDoc 推送" :width="getSmallDialogWidth()" append-to-body destroy-on-close>
+    <ElDialog
+      v-model="showdocBindDialog"
+      title="绑定 ShowDoc 推送"
+      :width="getSmallDialogWidth()"
+      append-to-body
+      destroy-on-close
+    >
       <div class="showdoc-dialog-body">
         <div class="qr-wrap">
           <template v-if="showdocQrUrl">
@@ -449,7 +712,9 @@
           </template>
         </div>
         <div class="muted">请使用微信扫码授权，成功后会自动写入推送地址。</div>
-        <ElButton size="small" type="primary" plain @click="fetchShowdocQrcode">重新获取二维码</ElButton>
+        <ElButton size="small" type="primary" plain @click="fetchShowdocQrcode"
+          >重新获取二维码</ElButton
+        >
       </div>
       <template #footer>
         <ElButton @click="showdocBindDialog = false">关闭</ElButton>
@@ -463,15 +728,22 @@
 </template>
 
 <script setup lang="ts">
+  import { storeToRefs } from 'pinia'
   import { ElMessage, ElMessageBox } from 'element-plus'
+  import { onBeforeRouteLeave } from 'vue-router'
+  import type { ColumnOption } from '@/types/component'
   import {
     fetchHyjkAllFenlei,
     fetchHyjkClearConfig,
     fetchHyjkConfig,
     fetchHyjkHuoyuanWithFenlei,
     fetchHyjkLogs,
+    fetchHyjkPrefixImpactPreview,
     fetchHyjkPrefixExecute,
+    fetchHyjkSaveBaseConfig,
     fetchHyjkSaveConfig,
+    fetchHyjkSaveRulesConfig,
+    fetchHyjkSaveSourcesConfig,
     fetchHyjkShowdocQrcode,
     fetchHyjkShowdocScanStatus,
     fetchHyjkShowdocTest,
@@ -479,6 +751,7 @@
     type HyjkHuoyuanItem,
     type HyjkLogItem
   } from '@/api/xtgl/sppz/hyjkapi'
+  import { useTableStore } from '@/store/modules/table'
   import { isHttpError } from '@/utils/http/error'
 
   defineOptions({ name: 'Hyjk' })
@@ -504,7 +777,13 @@
   }
 
   const loading = ref(false)
-  const saveLoading = ref(false)
+  const { tableSize } = storeToRefs(useTableStore())
+  const saveLoadingTarget = ref<'' | 'all' | 'base' | 'sources' | 'rules'>('')
+  const configVersion = ref('')
+  const savedSnapshot = ref('')
+  const savedBaseSnapshot = ref('')
+  const savedSourcesSnapshot = ref('')
+  const savedRulesSnapshot = ref('')
 
   const huoyuans = ref<HyjkHuoyuanItem[]>([])
   const allFenlei = ref<HyjkFenleiItem[]>([])
@@ -548,7 +827,12 @@
   const unifiedActiveTab = ref('map')
   const mapRows = ref<MapRow[]>([])
   const prefixRows = ref<PrefixRule[]>([{ from: '', to: '' }])
-  const skipTemp = reactive({ cidListStr: '', cidRangeStart: undefined as any, cidRangeEnd: undefined as any, fenleiList: [] as string[] })
+  const skipTemp = reactive({
+    cidListStr: '',
+    cidRangeStart: undefined as any,
+    cidRangeEnd: undefined as any,
+    fenleiList: [] as string[]
+  })
   const priceRows = ref<Array<{ fenlei_id: string; fenlei_name: string; rate: number }>>([])
   const mapKeyword = ref('')
   const mapOnlyConfigured = ref(false)
@@ -577,10 +861,12 @@
   const logs = ref<HyjkLogItem[]>([])
   const logLoading = ref(false)
   const logPage = ref(1)
-  const logPageSize = ref(15)
+  const logPageSize = ref(10)
   const logTotal = ref(0)
   const searchField = ref('')
   const searchKeyword = ref('')
+  const sourceKeyword = ref('')
+  const sourceListenFilter = ref<'all' | 'on' | 'off'>('all')
   const searchFieldOptions = [
     { label: '全部', value: '' },
     { label: '货源名称', value: 'huoyuan_name' },
@@ -590,6 +876,26 @@
     { label: '变更前内容', value: 'data_before' },
     { label: '变更后内容', value: 'data_after' }
   ]
+
+  const logTableColumns = ref<ColumnOption<HyjkLogItem>[]>([
+    { prop: 'id', label: 'ID', width: 70, align: 'center' },
+    { prop: 'product_id', label: '商品ID', width: 90, align: 'center' },
+    { prop: 'huoyuan_name', label: '货源名称', minWidth: 120, align: 'center' },
+    { prop: 'fenlei_name', label: '分类名称', minWidth: 120, align: 'center' },
+    { prop: 'platform_name', label: '商品名称', minWidth: 140, align: 'center' },
+    { prop: 'action', label: '动作', width: 90, align: 'center' },
+    { prop: 'data_before', label: '变更前', minWidth: 260, align: 'left', useSlot: true },
+    { prop: 'data_after', label: '变更后', minWidth: 260, align: 'left', useSlot: true },
+    { prop: 'op_time', label: '时间', minWidth: 160, align: 'center' },
+    { prop: 'remark', label: '备注', width: 88, align: 'center', useSlot: true },
+    { prop: 'push_status', label: '推送状态', width: 90, align: 'center', useSlot: true },
+    { prop: 'operator', label: '操作人', minWidth: 100, align: 'center' }
+  ])
+  const logPagination = computed(() => ({
+    current: logPage.value,
+    size: logPageSize.value,
+    total: logTotal.value
+  }))
 
   const logDialog = ref(false)
   const logDialogTitle = ref('')
@@ -619,9 +925,29 @@
     return m
   })
 
+  const filteredHuoyuans = computed(() => {
+    const keyword = sourceKeyword.value.trim().toLowerCase()
+    const listen = sourceListenFilter.value
+    return huoyuans.value.filter((item) => {
+      const hid = hidKey(item.hid)
+      const hitKeyword =
+        !keyword ||
+        String(item.name || '')
+          .toLowerCase()
+          .includes(keyword) ||
+        hid.toLowerCase().includes(keyword)
+      if (!hitKeyword) return false
+      if (listen === 'all') return true
+      const isListening = Number(hyListenMap[hid] || 0) === 1
+      return listen === 'on' ? isListening : !isListening
+    })
+  })
+
   const hidKey = (hid: number | string) => String(hid)
 
   const getLocalFenleiName = (fid: string) => allFenleiNameMap.value[String(fid)] || String(fid)
+  const isSaving = (target: 'all' | 'base' | 'sources' | 'rules') =>
+    saveLoadingTarget.value === target
 
   const getAddPrefixItem = (fid: string) => {
     const id = String(fid)
@@ -631,7 +957,8 @@
     return addPrefix.byCategory[id]
   }
 
-  const getAddPrefixPreviewItem = (fid: string) => addPrefix.byCategory[String(fid)] || { enabled: 0, text: '' }
+  const getAddPrefixPreviewItem = (fid: string) =>
+    addPrefix.byCategory[String(fid)] || { enabled: 0, text: '' }
 
   const currentDialogMainRate = computed(() => Number(jgbsMap[unifiedDialogHid.value] || 1))
 
@@ -640,8 +967,12 @@
     return mapRows.value.filter((row) => {
       const hitKeyword =
         !keyword ||
-        String(row.fenlei_name || '').toLowerCase().includes(keyword) ||
-        String(row.fenlei_id || '').toLowerCase().includes(keyword)
+        String(row.fenlei_name || '')
+          .toLowerCase()
+          .includes(keyword) ||
+        String(row.fenlei_id || '')
+          .toLowerCase()
+          .includes(keyword)
       if (!hitKeyword) return false
       if (!mapOnlyConfigured.value) return true
       return (row.hidList || []).length > 0
@@ -653,8 +984,12 @@
     return allLocalFenlei.value.filter((item) => {
       const hitKeyword =
         !keyword ||
-        String(item.name || '').toLowerCase().includes(keyword) ||
-        String(item.id || '').toLowerCase().includes(keyword)
+        String(item.name || '')
+          .toLowerCase()
+          .includes(keyword) ||
+        String(item.id || '')
+          .toLowerCase()
+          .includes(keyword)
       if (!hitKeyword) return false
       if (!prefixOnlyConfigured.value) return true
       const cfg = getAddPrefixPreviewItem(String(item.id))
@@ -668,8 +1003,12 @@
     return priceRows.value.filter((row) => {
       const hitKeyword =
         !keyword ||
-        String(row.fenlei_name || '').toLowerCase().includes(keyword) ||
-        String(row.fenlei_id || '').toLowerCase().includes(keyword)
+        String(row.fenlei_name || '')
+          .toLowerCase()
+          .includes(keyword) ||
+        String(row.fenlei_id || '')
+          .toLowerCase()
+          .includes(keyword)
       if (!hitKeyword) return false
       if (!priceOnlyChanged.value) return true
       return Number(row.rate) !== Number(mainRate)
@@ -735,14 +1074,21 @@
     })
   }
 
-  const uniqJoin = (arr: string[]) => Array.from(new Set((arr || []).map((s) => String(s).trim()).filter(Boolean))).join(',')
+  const uniqJoin = (arr: string[]) =>
+    Array.from(new Set((arr || []).map((s) => String(s).trim()).filter(Boolean))).join(',')
 
   const normalizeSkipRule = (raw: any): SkipRule => {
     const obj = parseObj(raw)
     return {
-      cidList: parseList(obj.cidList).map((x) => Number(x)).filter((x) => Number.isFinite(x)),
-      cidRange: parseList(obj.cidRange).map((x) => Number(x)).filter((x) => Number.isFinite(x)),
-      fenleiList: parseList(obj.fenleiList).map((x) => Number(x)).filter((x) => Number.isFinite(x))
+      cidList: parseList(obj.cidList)
+        .map((x) => Number(x))
+        .filter((x) => Number.isFinite(x)),
+      cidRange: parseList(obj.cidRange)
+        .map((x) => Number(x))
+        .filter((x) => Number.isFinite(x)),
+      fenleiList: parseList(obj.fenleiList)
+        .map((x) => Number(x))
+        .filter((x) => Number.isFinite(x))
     }
   }
 
@@ -756,9 +1102,11 @@
   const resolveRequestErrorMessage = (error: unknown, fallback: string) => {
     if (!isHttpError(error)) return fallback
     if (error.code === 401) return '未登录或登录已过期，请重新登录'
-    if (error.code === 403) return '当前账号没有权限，仅管理员可操作'
+    if (error.code === 403) return '当前账号没有权限，仅超级管理员可操作'
+    if (error.code === 409) return error.message || '配置已被其他管理员更新，请刷新页面后重试'
     if (error.code === 404) return '接口不存在，请确认后端已更新'
     if (error.code >= 500) return error.message || fallback
+    if (error.message) return error.message
     return fallback
   }
 
@@ -780,7 +1128,12 @@
     config.auto_map_min_samples = Number(d.auto_map_min_samples ?? config.auto_map_min_samples)
     config.auto_map_min_ratio = Number(d.auto_map_min_ratio ?? config.auto_map_min_ratio)
 
-    const hyidSet = new Set(String(d.hyid || '').split(',').map((s) => s.trim()).filter(Boolean))
+    const hyidSet = new Set(
+      String(d.hyid || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    )
 
     const rateObj = parseObj(d.huoyuan_price_rate)
     const addObj = parseObj(d.huoyuan_price_add)
@@ -834,6 +1187,7 @@
         text: String(x.text || '')
       }
     })
+    configVersion.value = String(d.config_version || '')
   }
 
   const fetchData = async () => {
@@ -845,7 +1199,11 @@
         fetchHyjkConfig()
       ])
 
-      allFenlei.value = (fenleiData || []).map((f) => ({ id: String(f.id), name: String(f.name || f.id) }))
+      const allFenleiRaw = (hyData as any)?.all_fenlei || fenleiData
+      allFenlei.value = (allFenleiRaw || []).map((f: any) => ({
+        id: String(f.id || f.fenlei_id),
+        name: String(f.name || f.fenlei_name || f.id || f.fenlei_id)
+      }))
       huoyuans.value = (hyData?.data || []) as HyjkHuoyuanItem[]
 
       config.klsjkg = Number(hyData?.klsjkg ?? 0)
@@ -876,6 +1234,7 @@
       })
 
       applyConfigData(cfg || {})
+      syncSavedSnapshot()
     } catch (error: unknown) {
       ElMessage.error(resolveRequestErrorMessage(error, '配置加载失败'))
     } finally {
@@ -893,7 +1252,10 @@
     unifiedDialogName.value = String(row.name || `hid=${row.hid}`)
     unifiedActiveTab.value = startTab
 
-    const hidOptions = huoyuans.value.map((h) => ({ value: String(h.hid), label: `${h.name}(hid=${h.hid})` }))
+    const hidOptions = huoyuans.value.map((h) => ({
+      value: String(h.hid),
+      label: `${h.name}(hid=${h.hid})`
+    }))
     const perFenlei: Record<string, { hidList: string[]; upstreamStr: Record<string, string> }> = {}
 
     huoyuans.value.forEach((h) => {
@@ -926,7 +1288,9 @@
     })
 
     const hid = String(row.hid)
-    prefixRows.value = qzgzMap[hid]?.length ? qzgzMap[hid].map((x) => ({ from: x.from, to: x.to })) : [{ from: '', to: '' }]
+    prefixRows.value = qzgzMap[hid]?.length
+      ? qzgzMap[hid].map((x) => ({ from: x.from, to: x.to }))
+      : [{ from: '', to: '' }]
 
     const skip = tggzMap[hid] || { cidList: [], cidRange: [], fenleiList: [] }
     skipTemp.cidListStr = (skip.cidList || []).join(',')
@@ -939,7 +1303,9 @@
     priceRows.value = allLocalFenlei.value.map((f) => ({
       fenlei_id: String(f.id),
       fenlei_name: f.name,
-      rate: Object.prototype.hasOwnProperty.call(cmap, String(f.id)) ? Number(cmap[String(f.id)]) : Number(main)
+      rate: Object.prototype.hasOwnProperty.call(cmap, String(f.id))
+        ? Number(cmap[String(f.id)])
+        : Number(main)
     }))
 
     mapKeyword.value = ''
@@ -1053,11 +1419,37 @@
     jgbsMap[hid] = Number(priceDlgRate.value || 0)
     jgjeMap[hid] = Number(priceDlgAdd.value || 0)
     priceDialogVisible.value = false
-    ElMessage.success('价格配置已更新（点击“保存全部配置”才会落库）')
+    ElMessage.success('价格配置已更新（点击“保存货源配置”或“保存全部配置”后生效）')
+  }
+
+  const resetSourceFilter = () => {
+    sourceKeyword.value = ''
+    sourceListenFilter.value = 'all'
+  }
+
+  const stableStringify = (input: unknown): string => {
+    if (input === null || input === undefined) return String(input)
+    if (Array.isArray(input)) {
+      return `[${input.map((item) => stableStringify(item)).join(',')}]`
+    }
+    if (typeof input === 'object') {
+      const obj = input as Record<string, unknown>
+      const keys = Object.keys(obj).sort()
+      return `{${keys.map((key) => `${JSON.stringify(key)}:${stableStringify(obj[key])}`).join(',')}}`
+    }
+    return JSON.stringify(input)
+  }
+
+  const snapshotPayload = (payload: Record<string, any>) => {
+    const cloned = { ...payload }
+    delete cloned.config_version
+    return stableStringify(cloned)
   }
 
   const buildSaveJSON = () => {
-    const enabled = huoyuans.value.filter((h) => Number(hyListenMap[hidKey(h.hid)]) === 1).map((h) => String(h.hid))
+    const enabled = huoyuans.value
+      .filter((h) => Number(hyListenMap[hidKey(h.hid)]) === 1)
+      .map((h) => String(h.hid))
 
     const priceRate: Record<string, number> = {}
     const priceAdd: Record<string, number> = {}
@@ -1122,21 +1514,134 @@
       qzkg: config.qzkg,
       tgkg: config.tgkg,
       flyskg: config.flyskg,
-      price_mode: config.price_mode
+      price_mode: config.price_mode,
+      config_version: configVersion.value || ''
     }
   }
 
-  const saveConf = async () => {
+  const pickPayload = (source: Record<string, any>, keys: string[]) => {
+    const out: Record<string, any> = {}
+    keys.forEach((key) => {
+      out[key] = source[key]
+    })
+    return out
+  }
+
+  const buildBaseSaveJSON = () => {
+    const all = buildSaveJSON()
+    return pickPayload(all, [
+      'tskg',
+      'sdurl',
+      'zmsjkg',
+      'tbjgkg',
+      'tbsmkg',
+      'tbsjmc',
+      'tbztkg',
+      'qzdqjg',
+      'klsjkg',
+      'ltxgjg',
+      'qzkg',
+      'tgkg',
+      'flyskg',
+      'price_mode',
+      'auto_map_min_samples',
+      'auto_map_min_ratio',
+      'config_version'
+    ])
+  }
+
+  const buildSourcesSaveJSON = () => {
+    const all = buildSaveJSON()
+    return pickPayload(all, [
+      'hyid',
+      'huoyuan_price_rate',
+      'huoyuan_category_price',
+      'huoyuan_price_add',
+      'huoyuan_category_add',
+      'huoyuan_klsj_map',
+      'huoyuan_listen',
+      'config_version'
+    ])
+  }
+
+  const buildRulesSaveJSON = () => {
+    const all = buildSaveJSON()
+    return pickPayload(all, [
+      'skip_rule',
+      'replace_rule',
+      'huoyuan_category_bind',
+      'add_prefix_enabled',
+      'add_prefix_by_category',
+      'config_version'
+    ])
+  }
+
+  const baseSectionDirty = computed(
+    () => snapshotPayload(buildBaseSaveJSON()) !== savedBaseSnapshot.value
+  )
+  const sourcesSectionDirty = computed(
+    () => snapshotPayload(buildSourcesSaveJSON()) !== savedSourcesSnapshot.value
+  )
+  const rulesSectionDirty = computed(
+    () => snapshotPayload(buildRulesSaveJSON()) !== savedRulesSnapshot.value
+  )
+  const hasUnsavedChanges = computed(() => snapshotPayload(buildSaveJSON()) !== savedSnapshot.value)
+  const sourceStats = computed(() => ({
+    total: huoyuans.value.length,
+    listening: huoyuans.value.filter((item) => Number(hyListenMap[hidKey(item.hid)] || 0) === 1)
+      .length,
+    pendingSections: [
+      baseSectionDirty.value,
+      sourcesSectionDirty.value,
+      rulesSectionDirty.value
+    ].filter(Boolean).length,
+    lastLogTime: logs.value[0]?.op_time || '-'
+  }))
+
+  const syncSavedSnapshot = () => {
+    savedSnapshot.value = snapshotPayload(buildSaveJSON())
+    savedBaseSnapshot.value = snapshotPayload(buildBaseSaveJSON())
+    savedSourcesSnapshot.value = snapshotPayload(buildSourcesSaveJSON())
+    savedRulesSnapshot.value = snapshotPayload(buildRulesSaveJSON())
+  }
+
+  const saveBySection = async (
+    target: 'all' | 'base' | 'sources' | 'rules',
+    saver: (payload: Record<string, any>) => Promise<any>,
+    payload: Record<string, any>,
+    successMessage: string
+  ) => {
     try {
-      saveLoading.value = true
-      await fetchHyjkSaveConfig(buildSaveJSON())
-      ElMessage.success('配置保存成功')
+      saveLoadingTarget.value = target
+      await saver(payload)
+      ElMessage.success(successMessage)
       await fetchData()
     } catch (error: unknown) {
       ElMessage.error(resolveRequestErrorMessage(error, '保存失败'))
     } finally {
-      saveLoading.value = false
+      saveLoadingTarget.value = ''
     }
+  }
+
+  const saveBaseConf = async () => {
+    await saveBySection('base', fetchHyjkSaveBaseConfig, buildBaseSaveJSON(), '全局参数保存成功')
+  }
+
+  const saveSourcesConf = async () => {
+    await saveBySection(
+      'sources',
+      fetchHyjkSaveSourcesConfig,
+      buildSourcesSaveJSON(),
+      '货源配置保存成功'
+    )
+  }
+
+  const saveRulesConf = async () => {
+    await saveBySection('rules', fetchHyjkSaveRulesConfig, buildRulesSaveJSON(), '规则配置保存成功')
+  }
+
+  const saveConf = async () => {
+    await saveBySection('all', fetchHyjkSaveConfig, buildSaveJSON(), '配置保存成功')
   }
 
   const onClearAllConfig = async () => {
@@ -1153,6 +1658,10 @@
       if (error === 'cancel' || error === 'close') return
       ElMessage.error(resolveRequestErrorMessage(error, '清空失败'))
     }
+  }
+
+  const refreshSourceData = async () => {
+    await fetchData()
   }
 
   const fetchLogs = async () => {
@@ -1173,9 +1682,19 @@
     }
   }
 
+  const refreshLogs = async () => {
+    await fetchLogs()
+  }
+
   const onLogSearch = async () => {
     logPage.value = 1
     await fetchLogs()
+  }
+
+  const resetLogSearch = () => {
+    searchField.value = ''
+    searchKeyword.value = ''
+    void onLogSearch()
   }
 
   const onLogPageChange = async (page: number) => {
@@ -1189,20 +1708,21 @@
     await fetchLogs()
   }
 
+  const normalizeLogLineBreaks = (text: string) =>
+    text
+      .replace(/\r\n|\r/g, '\n')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/&lt;br\s*\/?&gt;/gi, '\n')
+      .replace(/\\r\\n|\\n|\\r/g, '\n')
+      .replace(/&#10;|&#13;/gi, '\n')
+      .replace(/\/n/g, '\n')
+
   const formatLogCellHTML = (val: any) => {
     if (val == null) return ''
-    let raw = String(val)
-    raw = raw.replace(/<br\s*\/?>/gi, '\n')
-    raw = raw.replace(/&lt;br\s*\/?&gt;/gi, '\n')
+    const raw = normalizeLogLineBreaks(String(val))
     let esc = raw.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    esc = esc.replace(/\r?\n/g, '<br>')
+    esc = esc.replace(/\r?\n/g, '<br />')
     return esc
-  }
-
-  const shortPreview = (val: any, max = 30) => {
-    if (val == null) return ''
-    const s = String(val).replace(/\s+/g, ' ').replace(/(<br\s*\/?>|&lt;br\s*\/?&gt;)/gi, ' ')
-    return s.length > max ? `${s.slice(0, max)}...` : s
   }
 
   const syntaxHighlight = (json: any) => {
@@ -1210,7 +1730,7 @@
     let text = typeof json === 'string' ? json : JSON.stringify(json, null, 2)
     text = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     return text.replace(
-      /("(\\u[\da-fA-F]{4}|\\[^u]|[^\\\"])*"(?:\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g,
+      /("(\\u[\da-fA-F]{4}|\\[^u]|[^\\"])*"(?:\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?)/g,
       (match) => {
         let cls = 'number'
         if (/^"/.test(match)) cls = /:$/.test(match) ? 'key' : 'string'
@@ -1228,6 +1748,7 @@
   }
 
   let showdocTimer: number | null = null
+  let logSearchTimer: number | null = null
   let polling = false
 
   const stopShowdocPolling = () => {
@@ -1289,26 +1810,73 @@
   const executePrefixReplace = async () => {
     try {
       prefixExecLoading.value = true
+      const impact = await fetchHyjkPrefixImpactPreview()
+      const count = Number(impact.all || 0)
+      if (count <= 0) {
+        ElMessage.info('未检测到可替换商品，无需执行')
+        return
+      }
+      await ElMessageBox.confirm(`预计影响 ${count} 个商品，确认执行前缀替换吗？`, '执行确认', {
+        type: 'warning',
+        confirmButtonText: '确认执行',
+        cancelButtonText: '取消'
+      })
       const res = await fetchHyjkPrefixExecute()
       ElMessage.success(res.msg || '执行成功')
       await fetchLogs()
     } catch (error: unknown) {
+      if (error === 'cancel' || error === 'close') return
       ElMessage.error(resolveRequestErrorMessage(error, '执行失败'))
     } finally {
       prefixExecLoading.value = false
     }
   }
 
+  const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+    if (!hasUnsavedChanges.value) return
+    event.preventDefault()
+    event.returnValue = ''
+  }
+
+  onBeforeRouteLeave(async () => {
+    if (!hasUnsavedChanges.value) return true
+    try {
+      await ElMessageBox.confirm('当前有未保存变更，确认离开当前页面吗？', '未保存提醒', {
+        type: 'warning',
+        confirmButtonText: '仍然离开',
+        cancelButtonText: '留在当前页'
+      })
+      return true
+    } catch {
+      return false
+    }
+  })
+
   onMounted(async () => {
+    window.addEventListener('beforeunload', handleBeforeUnload)
     await Promise.all([fetchData(), fetchLogs()])
   })
 
   onUnmounted(() => {
+    window.removeEventListener('beforeunload', handleBeforeUnload)
     stopShowdocPolling()
+    if (logSearchTimer) {
+      window.clearTimeout(logSearchTimer)
+      logSearchTimer = null
+    }
   })
 
   watch(showdocBindDialog, (v) => {
     if (!v) stopShowdocPolling()
+  })
+
+  watch([searchField, searchKeyword], () => {
+    if (logSearchTimer) {
+      window.clearTimeout(logSearchTimer)
+    }
+    logSearchTimer = window.setTimeout(() => {
+      void onLogSearch()
+    }, 360)
   })
 </script>
 
@@ -1317,7 +1885,56 @@
     padding-bottom: 8px;
   }
 
+  .summary-row {
+    margin-bottom: 12px;
+  }
 
+  .summary-card {
+    min-height: 92px;
+    border: 1px solid var(--el-border-color-lighter);
+
+    :deep(.el-card__body) {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 6px;
+      padding: 14px 16px;
+    }
+  }
+
+  .summary-label {
+    color: var(--el-text-color-secondary);
+    font-size: 12px;
+    line-height: 1.3;
+  }
+
+  .summary-value {
+    color: var(--el-text-color-primary);
+    font-size: 28px;
+    line-height: 1;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .summary-sub {
+    color: var(--el-text-color-primary);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.4;
+    word-break: break-all;
+  }
+
+  .text-primary {
+    color: var(--el-color-primary);
+  }
+
+  .text-warning {
+    color: var(--el-color-warning);
+  }
+
+  .dirty-alert {
+    margin-bottom: 12px;
+  }
 
   .content-card,
   .table-card {
@@ -1364,9 +1981,25 @@
   .showdoc-row {
     margin-top: 6px;
     display: grid;
-    grid-template-columns: 120px 1fr auto auto;
-    gap: 10px;
+    grid-template-columns: 120px minmax(260px, 1fr) auto;
+    gap: 12px;
     align-items: center;
+  }
+
+  .showdoc-input {
+    width: 100%;
+  }
+
+  .showdoc-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .showdoc-btn {
+    min-width: 108px;
   }
 
   .showdoc-label {
@@ -1386,12 +2019,36 @@
     gap: 10px;
   }
 
+  .table-card :deep(#art-table-header) {
+    margin-bottom: 10px;
+  }
+
+  .source-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 0;
+    flex-wrap: wrap;
+  }
+
+  .source-input {
+    width: 260px;
+  }
+
+  .source-select {
+    width: 140px;
+  }
+
   .config-actions {
     margin-top: 12px;
     display: flex;
     justify-content: flex-end;
     gap: 10px;
     flex-wrap: wrap;
+  }
+
+  .config-actions :deep(.el-space) {
+    justify-content: flex-end;
   }
 
   .table-title {
@@ -1409,7 +2066,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    margin-bottom: 10px;
+    margin-bottom: 0;
     flex-wrap: wrap;
   }
 
@@ -1419,11 +2076,6 @@
 
   .w-260 {
     width: 260px;
-  }
-
-  .pager-wrap {
-    margin-top: 12px;
-    text-align: right;
   }
 
   .rule-dialog {
@@ -1643,21 +2295,13 @@
     object-fit: contain;
   }
 
-  .cell-clip {
-    display: inline-block;
-    max-width: 260px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    vertical-align: middle;
-    cursor: help;
-  }
-
-  .popover-text {
+  .log-content-cell {
     font-size: 13px;
     line-height: 1.6;
     white-space: normal;
-    word-break: break-word;
+    word-break: break-all;
+    overflow-wrap: anywhere;
+    text-align: left;
   }
 
   .json-viewer {
@@ -1694,10 +2338,25 @@
   @media (max-width: 900px) {
     .showdoc-row {
       grid-template-columns: 1fr;
+      gap: 8px;
+    }
+
+    .showdoc-actions {
+      justify-content: flex-start;
+    }
+
+    .showdoc-btn {
+      flex: 1 1 calc(50% - 6px);
+      min-width: 0;
     }
 
     .w-160,
     .w-260 {
+      width: 100%;
+    }
+
+    .source-input,
+    .source-select {
       width: 100%;
     }
 
@@ -1713,8 +2372,10 @@
       min-width: 760px;
     }
   }
+
+  @media (max-width: 520px) {
+    .showdoc-btn {
+      flex-basis: 100%;
+    }
+  }
 </style>
-
-
-
-

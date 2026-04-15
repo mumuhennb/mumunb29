@@ -3,6 +3,7 @@ package com.qingka.minimal.zxcz.publicshop.dto;
 import java.util.List;
 
 public class PublicShopCreateReq {
+  private String shopToken;
   private String code;
   private String yqm;
   private Integer uid;
@@ -12,6 +13,14 @@ public class PublicShopCreateReq {
   private String password;
   private String paymentMethod;
   private List<PublicShopCourseReq> courses;
+
+  public String getShopToken() {
+    return shopToken;
+  }
+
+  public void setShopToken(String shopToken) {
+    this.shopToken = shopToken;
+  }
 
   public String getCode() {
     return code;
@@ -85,4 +94,3 @@ public class PublicShopCreateReq {
     this.courses = courses;
   }
 }
-

@@ -1,6 +1,7 @@
 package com.qingka.minimal.xtgl.hdpz.hdpz.service.impl;
 
 import com.qingka.minimal.common.PageData;
+import com.qingka.minimal.security.AdminRoleSupport;
 import com.qingka.minimal.xtgl.hdpz.hdpz.dto.HdpzSaveReq;
 import com.qingka.minimal.xtgl.hdpz.hdpz.exception.HdpzBizEx;
 import com.qingka.minimal.xtgl.hdpz.hdpz.mapper.HdpzMap;
@@ -25,9 +26,11 @@ public class HdpzSvcImpl implements HdpzSvc {
     Set.of("invite_reward", "spend_day_reward", "spend_master_reward", "recharge_total_reward");
 
   private final HdpzMap hdpzMap;
+  private final AdminRoleSupport adminRoleSupport;
 
-  public HdpzSvcImpl(HdpzMap hdpzMap) {
+  public HdpzSvcImpl(HdpzMap hdpzMap, AdminRoleSupport adminRoleSupport) {
     this.hdpzMap = hdpzMap;
+    this.adminRoleSupport = adminRoleSupport;
   }
 
   @Override
@@ -637,7 +640,7 @@ public class HdpzSvcImpl implements HdpzSvc {
 
   private void ensureAdmin(Integer currentUid) {
     ensureAuthenticated(currentUid);
-    if (!Integer.valueOf(1).equals(currentUid)) {
+    if (!adminRoleSupport.isAdminOrSuper(currentUid)) {
       throw new HdpzBizEx(403, "Permission denied");
     }
   }

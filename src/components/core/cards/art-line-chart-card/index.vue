@@ -56,20 +56,33 @@
     chartData: number[]
     /** 是否为迷你图表 */
     isMiniChart?: boolean
+    /** 全0是否视为空数据 */
+    zeroAsEmpty?: boolean
   }
 
   const props = withDefaults(defineProps<Props>(), {
-    height: 11
+    height: 11,
+    zeroAsEmpty: true
   })
+
+  const isChartEmpty = () => {
+    if (!props.chartData?.length) {
+      return true
+    }
+    if (!props.zeroAsEmpty) {
+      return false
+    }
+    return props.chartData.every((val) => val === 0)
+  }
 
   // 使用新的图表组件抽象
   const { chartRef } = useChartComponent({
     props: {
       height: `${props.height}rem`,
       loading: false,
-      isEmpty: !props.chartData?.length || props.chartData.every((val) => val === 0)
+      isEmpty: isChartEmpty()
     },
-    checkEmpty: () => !props.chartData?.length || props.chartData.every((val) => val === 0),
+    checkEmpty: () => isChartEmpty(),
     watchSources: [() => props.chartData, () => props.color, () => props.showAreaColor],
     generateOptions: (): EChartsOption => {
       const computedColor = props.color || useChartOps().themeColor

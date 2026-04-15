@@ -1,9 +1,20 @@
 .art-table {
   position: relative;
   height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+
+  &.with-pagination {
+    .el-table {
+      min-height: var(--art-table-page-min-height, 420px);
+    }
+  }
 
   .el-table {
     height: 100%;
+    min-height: 0;
+    flex: 1;
     margin-top: 10px;
   }
 
@@ -30,7 +41,8 @@
 
   .pagination {
     display: flex;
-    margin-top: 13px;
+    margin-top: auto;
+    padding-top: 13px;
 
     :deep(.el-select) {
       width: 102px !important;
@@ -89,6 +101,12 @@
 
 // 移动端分页
 @media (width <= 640px) {
+  .art-table.with-pagination {
+    .el-table {
+      min-height: var(--art-table-page-min-height-mobile, 320px);
+    }
+  }
+
   :deep(.el-pagination) {
     display: flex;
     flex-wrap: wrap;

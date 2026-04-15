@@ -8,6 +8,7 @@ import com.qingka.minimal.grzx.grzy.dto.GrzyPasswordUpdateReq;
 import com.qingka.minimal.grzx.grzy.dto.GrzyProfileUpdateReq;
 import com.qingka.minimal.grzx.grzy.mapper.GrzyMap;
 import com.qingka.minimal.grzx.grzy.service.GrzySvc;
+import com.qingka.minimal.security.PasswordCodec;
 import com.qingka.minimal.service.WangkeLogSvc;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -19,23 +20,36 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class GrzySvcImpl implements GrzySvc {
-  private static final BigDecimal KEY_OPEN_THRESHOLD = new BigDecimal("300");
-  private static final BigDecimal KEY_OPEN_FEE = new BigDecimal("10");
+  private static final BigDecimal DEFAULT_KEY_OPEN_THRESHOLD = new BigDecimal("300");
+  private static final BigDecimal DEFAULT_KEY_OPEN_FEE = new BigDecimal("10");
+  private static final int MIN_PASSWORD_LENGTH = 6;
+  private static final int MAX_PASSWORD_LENGTH = 32;
   private static final String KEY_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
   private final GrzyMap grzyMap;
+  private final PasswordCodec passwordCodec;
   private final WangkeLogSvc wangkeLogSvc;
   private final SecureRandom secureRandom = new SecureRandom();
 
-  public GrzySvcImpl(GrzyMap grzyMap, WangkeLogSvc wangkeLogSvc) {
+  public GrzySvcImpl(GrzyMap grzyMap, PasswordCodec passwordCodec, WangkeLogSvc wangkeLogSvc) {
     this.grzyMap = grzyMap;
+    this.passwordCodec = passwordCodec;
     this.wangkeLogSvc = wangkeLogSvc;
   }
 
   @Override
   public Map<String, Object> info(Integer uid) {
     Map<String, Object> raw = requireUser(uid);
-    return grzyMap.normalizeInfoPayload(raw);
+    Map<String, Object> payload = grzyMap.normalizeInfoPayload(raw);
+    BigDecimal currentRate = toBigDecimal(raw.get("addprice"));
+    BigDecimal topUserAddprice = getConfigDecimal("agent_top_addprice", BigDecimal.ZERO);
+    BigDecimal inviteRateMin = isAdmin(uid) ? BigDecimal.ZERO : scale2(currentRate.max(topUserAddprice));
+
+    payload.put("agentTopAddprice", scale2(topUserAddprice));
+    payload.put("inviteRateMin", inviteRateMin);
+    payload.put("apikeyzd", resolveKeyOpenThreshold());
+    payload.put("apikeyfy", resolveKeyOpenFee());
+    return payload;
   }
 
   @Override
@@ -47,10 +61,17 @@ public class GrzySvcImpl implements GrzySvc {
     }
 
     BigDecimal incomingYqprice = req.getYqprice();
-    if (incomingYqprice != null && !isAdmin(uid)) {
-      BigDecimal currentRate = toBigDecimal(current.get("addprice"));
-      if (incomingYqprice.compareTo(currentRate) < 0 || incomingYqprice.compareTo(BigDecimal.ZERO) < 0) {
-        throw new BizException(400, "\u9080\u8BF7\u8D39\u7387\u4E0D\u80FD\u4F4E\u4E8E\u5F53\u524D\u8D39\u7387");
+    if (incomingYqprice != null) {
+      if (incomingYqprice.compareTo(BigDecimal.ZERO) < 0) {
+        throw new BizException(400, "\u9080\u8BF7\u8D39\u7387\u4E0D\u80FD\u5C0F\u4E8E 0");
+      }
+      if (!isAdmin(uid)) {
+        BigDecimal currentRate = toBigDecimal(current.get("addprice"));
+        BigDecimal topUserAddprice = getConfigDecimal("agent_top_addprice", BigDecimal.ZERO);
+        BigDecimal minRate = scale2(currentRate.max(topUserAddprice));
+        if (incomingYqprice.compareTo(minRate) < 0) {
+          throw new BizException(400, "\u9080\u8BF7\u8D39\u7387\u4E0D\u80FD\u4F4E\u4E8E\u9876\u7EA7 addprice \u8D39\u7387");
+        }
       }
     }
 
@@ -59,7 +80,11 @@ public class GrzySvcImpl implements GrzySvc {
       updates.put("name", req.getName().trim());
     }
     if (req.getPass() != null) {
-      updates.put("pass", req.getPass().trim());
+      String safePass = normalizePassword(req.getPass());
+      if (safePass == null) {
+        throw new BizException(400, "密码长度需在6-32位");
+      }
+      updates.put("pass", passwordCodec.hash(safePass));
     }
     if (incomingYqprice != null) {
       updates.put("yqprice", scale2(incomingYqprice));
@@ -111,17 +136,18 @@ public class GrzySvcImpl implements GrzySvc {
     }
 
     String currentPassword = defaultText(grzyMap.selectPasswordByUid(uid));
-    if (!oldPassword.equals(currentPassword)) {
+    if (!passwordCodec.matches(oldPassword, currentPassword)) {
       throw new BizException(400, "\u539F\u59CB\u5BC6\u7801\u9519\u8BEF");
     }
     if (!newPassword.equals(confirmPassword)) {
       throw new BizException(400, "\u4E24\u6B21\u8F93\u5165\u7684\u65B0\u5BC6\u7801\u4E0D\u4E00\u81F4");
     }
-    if (newPassword.length() < 6) {
-      throw new BizException(400, "\u65B0\u5BC6\u7801\u957F\u5EA6\u4E0D\u80FD\u5C0F\u4E8E 6 \u4F4D");
+    String normalizedNewPassword = normalizePassword(newPassword);
+    if (normalizedNewPassword == null) {
+      throw new BizException(400, "新密码长度需在6-32位");
     }
 
-    if (grzyMap.updatePasswordByUid(uid, newPassword) <= 0) {
+    if (grzyMap.updatePasswordByUid(uid, passwordCodec.hash(normalizedNewPassword)) <= 0) {
       throw new BizException(500, "\u4FEE\u6539\u5BC6\u7801\u5931\u8D25");
     }
     recordActionSafe(uid, "\u4FEE\u6539\u5BC6\u7801", "\u4FEE\u6539\u767B\u5F55\u5BC6\u7801\u6210\u529F");
@@ -200,8 +226,16 @@ public class GrzySvcImpl implements GrzySvc {
   @Transactional
   public GrzyKeyActionRes openApiKey(Integer uid) {
     Map<String, Object> current = requireUser(uid);
+    String oldKey = trimToNull(toText(current.get("key")));
+    if (oldKey != null && !"0".equals(oldKey)) {
+      throw new BizException(400, "\u5F53\u524D\u5DF2\u5F00\u901A Key\uFF0C\u8BF7\u4F7F\u7528\u66F4\u6362");
+    }
+
+    BigDecimal keyOpenThreshold = resolveKeyOpenThreshold();
+    BigDecimal keyOpenFee = resolveKeyOpenFee();
     BigDecimal balance = toBigDecimal(current.get("money"));
-    if (balance.compareTo(KEY_OPEN_THRESHOLD) < 0 && balance.compareTo(KEY_OPEN_FEE) < 0) {
+    boolean needCharge = balance.compareTo(keyOpenThreshold) < 0 && keyOpenFee.compareTo(BigDecimal.ZERO) > 0;
+    if (needCharge && balance.compareTo(keyOpenFee) < 0) {
       throw new BizException(400, "\u4F59\u989D\u4E0D\u8DB3");
     }
 
@@ -212,12 +246,12 @@ public class GrzySvcImpl implements GrzySvc {
 
     GrzyKeyActionRes res = new GrzyKeyActionRes();
     res.setKey(newKey);
-    if (balance.compareTo(KEY_OPEN_THRESHOLD) < 0) {
-      if (grzyMap.decreaseMoneyByUid(uid, KEY_OPEN_FEE) <= 0) {
+    if (needCharge) {
+      if (grzyMap.decreaseMoneyByUid(uid, keyOpenFee) <= 0) {
         throw new BizException(500, "\u6263\u8D39\u5931\u8D25");
       }
-      res.setMsg("\u82B1\u8D39 10 \u79EF\u5206\u5F00\u901A\u63A5\u53E3\u6210\u529F");
-      res.setCost(KEY_OPEN_FEE);
+      res.setMsg("\u82B1\u8D39 " + keyOpenFee.toPlainString() + " \u79EF\u5206\u5F00\u901A\u63A5\u53E3\u6210\u529F");
+      res.setCost(keyOpenFee);
       res.setFree(false);
       return res;
     }
@@ -321,7 +355,7 @@ public class GrzySvcImpl implements GrzySvc {
   }
 
   private boolean isAdmin(Integer uid) {
-    return uid != null && uid == 1;
+    return grzyMap.hasSuperRole(uid);
   }
 
   private Integer toInteger(Object value) {
@@ -381,12 +415,52 @@ public class GrzySvcImpl implements GrzySvc {
     return value.setScale(2, RoundingMode.HALF_UP);
   }
 
+  private BigDecimal getConfigDecimal(String key, BigDecimal defaultValue) {
+    String value = trimToNull(grzyMap.selectConfigValue(key));
+    if (value == null) {
+      return defaultValue;
+    }
+    try {
+      return scale2(new BigDecimal(value));
+    } catch (Exception ignore) {
+      return defaultValue;
+    }
+  }
+
+  private BigDecimal resolveKeyOpenThreshold() {
+    BigDecimal value = getConfigDecimal("apikeyzd", DEFAULT_KEY_OPEN_THRESHOLD);
+    if (value.compareTo(BigDecimal.ZERO) < 0) {
+      return BigDecimal.ZERO;
+    }
+    return value;
+  }
+
+  private BigDecimal resolveKeyOpenFee() {
+    BigDecimal value = getConfigDecimal("apikeyfy", DEFAULT_KEY_OPEN_FEE);
+    if (value.compareTo(BigDecimal.ZERO) < 0) {
+      return BigDecimal.ZERO;
+    }
+    return value;
+  }
+
   private String trimToNull(String text) {
     if (text == null) {
       return null;
     }
     String val = text.trim();
     return val.isEmpty() ? null : val;
+  }
+
+  private String normalizePassword(String rawPassword) {
+    String value = trimToNull(rawPassword);
+    if (value == null) {
+      return null;
+    }
+    int length = value.length();
+    if (length < MIN_PASSWORD_LENGTH || length > MAX_PASSWORD_LENGTH) {
+      return null;
+    }
+    return value;
   }
 
   private String defaultText(String text) {

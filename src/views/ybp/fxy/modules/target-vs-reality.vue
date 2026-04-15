@@ -1,15 +1,15 @@
-﻿<template>
+<template>
   <div class="art-card h-100 p-5 mb-5 max-sm:mb-4" v-loading="loading">
     <div class="art-card-header">
       <div class="title">
-        <h4>总量对比</h4>
+        <h4>本月与上月对比</h4>
       </div>
     </div>
 
     <ArtBarChart
       class="p-5"
       height="12rem"
-      :data="barData"
+      :data="revenueData"
       :xAxisData="['订单']"
       :showAxisLine="false"
       :showLegend="true"
@@ -35,52 +35,52 @@
 </template>
 
 <script setup lang="ts">
-  import type { FxyAnalysisOrderPie } from '@/api/ybp/fxyapi'
+  import type { FxyAnalysisMonthCompare } from '@/api/ybp/fxyapi'
   import type { BarDataItem } from '@/types/component/chart'
 
   interface Props {
-    orderPie: FxyAnalysisOrderPie
+    monthCompare: FxyAnalysisMonthCompare
     loading?: boolean
   }
 
   const props = withDefaults(defineProps<Props>(), {
     loading: false,
-    orderPie: () => ({
-      total: 0,
-      completed: 0,
-      processing: 0,
-      completion_rate: 0
+    monthCompare: () => ({
+      month_orders: 0,
+      last_month_orders: 0,
+      month_completion_rate: 0,
+      last_month_completion_rate: 0
     })
   })
 
   const loading = computed(() => props.loading)
 
-  const barData = computed<BarDataItem[]>(() => [
+  const revenueData = computed<BarDataItem[]>(() => [
     {
-      name: '已完成',
-      data: [Number(props.orderPie.completed || 0)]
+      name: '本月',
+      data: [Number(props.monthCompare.month_orders || 0)]
     },
     {
-      name: '进行中',
-      data: [Number(props.orderPie.processing || 0)]
+      name: '上月',
+      data: [Number(props.monthCompare.last_month_orders || 0)]
     }
   ])
 
   const totalItems = computed(() => [
     {
-      icon: 'ri:file-list-3-line',
+      icon: 'ri:line-chart-line',
       iconClass: 'text-theme bg-theme/12',
-      label: '总订单',
-      subLabel: '全部状态',
-      value: Number(props.orderPie.total || 0),
+      label: '本月完成率',
+      subLabel: '当前自然月',
+      value: `${Number(props.monthCompare.month_completion_rate || 0).toFixed(2)}%`,
       valueClass: 'text-theme'
     },
     {
-      icon: 'ri:checkbox-circle-line',
+      icon: 'ri:history-line',
       iconClass: 'text-success bg-success/12',
-      label: '完成率',
-      subLabel: '当前范围',
-      value: `${Number(props.orderPie.completion_rate || 0).toFixed(2)}%`,
+      label: '上月完成率',
+      subLabel: '上一自然月',
+      value: `${Number(props.monthCompare.last_month_completion_rate || 0).toFixed(2)}%`,
       valueClass: 'text-success'
     }
   ])

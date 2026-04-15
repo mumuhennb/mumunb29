@@ -106,6 +106,11 @@ public class DdlbController {
     return withUid(request, uid -> ddlbService.zhsLog(uid, toInt(payload, "oid")));
   }
 
+  @PostMapping({ "/yjy-study-log", "/yjy_study_log" })
+  public Resp<Object> yjyStudyLog(@RequestBody(required = false) Map<String, Object> payload, HttpServletRequest request) {
+    return withUid(request, uid -> ddlbService.yjyStudyLog(uid, toInt(payload, "oid")));
+  }
+
   @PostMapping({ "/submit-gongdan", "/submit_gongdan" })
   public Resp<Object> submitGongdan(@RequestBody(required = false) Map<String, Object> payload, HttpServletRequest request) {
     return withUid(request, uid -> ddlbService.submitTicket(uid, toMap(payload)));
@@ -146,6 +151,7 @@ public class DdlbController {
         case "cha_logwk" -> ddlbService.runLog(uid, toInt(body, "oid"));
         case "order_trace", "run_trace", "cha_order_trace" -> ddlbService.orderTrace(uid, toInt(body, "oid"));
         case "cha_zhs_log" -> ddlbService.zhsLog(uid, toInt(body, "oid"));
+        case "yjy_study_log" -> ddlbService.yjyStudyLog(uid, toInt(body, "oid"));
         case "getname" -> ddlbService.getProjectOptions(uid, toInt(body, "oid"));
         case "editname" -> ddlbService.switchProject(uid, body);
         default -> {

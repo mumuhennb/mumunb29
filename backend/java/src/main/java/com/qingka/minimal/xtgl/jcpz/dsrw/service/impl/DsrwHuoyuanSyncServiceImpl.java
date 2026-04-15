@@ -3,6 +3,7 @@ package com.qingka.minimal.xtgl.jcpz.dsrw.service.impl;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.qingka.common.exception.BizException;
+import com.qingka.minimal.security.AdminRoleSupport;
 import com.qingka.minimal.xtgl.jcpz.dsrw.service.DsrwHuoyuanSyncService;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -66,16 +67,27 @@ public class DsrwHuoyuanSyncServiceImpl implements DsrwHuoyuanSyncService {
   private final JdbcTemplate jdbc;
   private final ObjectMapper om;
   private final HttpClient http;
+  private final AdminRoleSupport adminRoleSupport;
 
-  public DsrwHuoyuanSyncServiceImpl(JdbcTemplate jdbc, ObjectMapper om) {
+  public DsrwHuoyuanSyncServiceImpl(JdbcTemplate jdbc, ObjectMapper om, AdminRoleSupport adminRoleSupport) {
     this.jdbc = jdbc;
     this.om = om;
     this.http = HttpClient.newBuilder().connectTimeout(UPSTREAM_CONNECT_TIMEOUT).build();
+    this.adminRoleSupport = adminRoleSupport;
   }
 
   @Override
   public Map<String, Object> syncByConfig(Integer currentUid, List<Integer> ids) {
     ensureAdmin(currentUid);
+    return doSyncByConfig(ids);
+  }
+
+  @Override
+  public Map<String, Object> syncByConfigAsSystem(List<Integer> ids) {
+    return doSyncByConfig(ids);
+  }
+
+  private Map<String, Object> doSyncByConfig(List<Integer> ids) {
     String batchStart = nowText();
 
     Map<String, Object> cfg = latestCfg();
@@ -661,7 +673,9 @@ public class DsrwHuoyuanSyncServiceImpl implements DsrwHuoyuanSyncService {
   private String trim(String raw) { if (raw == null) return null; String t = raw.trim(); return t.isEmpty() ? null : t; }
   private String nz(String v, String d) { return v == null ? d : v; }
 
-  private void ensureAdmin(Integer uid) { if (!Integer.valueOf(1).equals(uid)) throw new BizException(403, "无权限"); }
+  private void ensureAdmin(Integer uid) {
+    if (!adminRoleSupport.isAdminOrSuper(uid)) throw new BizException(403, "无权限");
+  }
 
   private static final class LogRow {
     private final int productId; private final int huoyuanId; private final String huoyuanName; private final String platformName;

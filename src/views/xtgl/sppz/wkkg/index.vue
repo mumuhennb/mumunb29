@@ -1,5 +1,4 @@
-﻿
-<template>
+﻿<template>
   <div class="wkkg-page" v-loading="loading">
     <ElCard v-show="showSearchBar" shadow="never" class="search-card">
       <ElForm inline class="search-form">
@@ -40,111 +39,139 @@
         </ElFormItem>
         <ElFormItem>
           <ElSpace wrap>
-            <ElButton type="primary" @click="handleSearch">查询</ElButton>
-            <ElButton @click="handleReset">重置</ElButton>
+            <ElButton type="primary" @click="handleSearch">
+              <ArtSvgIcon icon="ri:search-line" class="mr-1" />
+              查询
+            </ElButton>
+            <ElButton @click="handleReset">
+              <ArtSvgIcon icon="ri:restart-line" class="mr-1" />
+              重置
+            </ElButton>
             <ElButton link type="primary" @click="searchExpanded = !searchExpanded">
               {{ searchExpanded ? '收起筛选' : '展开筛选' }}
             </ElButton>
-            <ElButton type="success" plain @click="openQuickDialog">快速配置</ElButton>
+            <ElButton type="success" plain @click="openQuickDialog">
+              <ArtSvgIcon icon="ri:flashlight-line" class="mr-1" />
+              快速配置
+            </ElButton>
           </ElSpace>
         </ElFormItem>
       </ElForm>
     </ElCard>
 
-    <ElCard shadow="never" class="table-card">
+    <ElCard
+      shadow="never"
+      class="table-card art-table-card wkkg-table-card"
+      :style="{ 'margin-top': showSearchBar ? '12px' : '0' }"
+    >
       <template #header>
         <div class="table-header">
-          <h3>商品功能开关（按 CID）</h3>
+          <h3 class="table-title">功能开关（按 CID）</h3>
           <ElSpace>
-            <ElButton :icon="Search" circle @click="showSearchBar = !showSearchBar" />
             <ElTag type="info" effect="light">总数 {{ pagination.total }}</ElTag>
             <ElTag type="success" effect="plain">已选 {{ selectedRows.length }}</ElTag>
           </ElSpace>
         </div>
       </template>
 
+      <ArtTableHeader
+        v-model:columns="columnChecks"
+        v-model:showSearchBar="showSearchBar"
+        :loading="loading"
+        layout="search,refresh,size,fullscreen,columns,settings"
+        fullClass="wkkg-table-card"
+        @refresh="handleRefresh"
+      >
+        <template #left>
+          <ElSpace wrap>
+            <ElButton type="primary" @click="openQuickDialog">
+              <ArtSvgIcon icon="ri:flashlight-line" class="mr-1" />
+              快速配置
+            </ElButton>
+          </ElSpace>
+        </template>
+      </ArtTableHeader>
+
       <div class="toolbar-row">
         <ElSpace wrap>
           <ElSelect v-model="batchForm.field" class="batch-field-select">
-            <ElOption v-for="item in CONFIG_FIELDS" :key="item.key" :label="item.label" :value="item.key" />
+            <ElOption
+              v-for="item in CONFIG_FIELDS"
+              :key="item.key"
+              :label="item.label"
+              :value="item.key"
+            />
           </ElSelect>
           <ElSelect v-model="batchForm.value" class="batch-value-select">
             <ElOption label="开" :value="1" />
             <ElOption label="关" :value="0" />
           </ElSelect>
-          <ElButton type="primary" :disabled="!selectedRows.length" @click="handleBatchApply">批量应用</ElButton>
+          <ElButton type="primary" :disabled="!hasSelectedRows" @click="handleBatchApply">
+            <ArtSvgIcon icon="ri:checkbox-circle-line" class="mr-1" />
+            批量应用
+          </ElButton>
           <span class="toolbar-label">批量特殊开关</span>
           <ElSwitch
-            :disabled="!selectedRows.length"
+            :disabled="!hasSelectedRows"
             :model-value="selectedRowsAllSwitchOn"
-            :active-value="1"
-            :inactive-value="0"
-            @change="(val) => handleBatchAllSwitch(Boolean(val))"
+            @change="handleBatchAllSwitch"
           />
         </ElSpace>
       </div>
 
-      <ElTable :data="list" border row-key="cid" @selection-change="handleSelectionChange">
-        <ElTableColumn type="selection" width="46" />
-        <ElTableColumn label="操作" width="180" align="center">
-          <template #default="{ row }">
-            <div class="op-cell">
-              <ElSwitch
-                :model-value="isRowAllSwitchOn(row) ? 1 : 0"
-                :active-value="1"
-                :inactive-value="0"
-                @change="(val) => handleRowAll(row, Number(val) as 0 | 1)"
-              />
-              <ArtButtonTable type="edit" @click="openEditDialog(row)" />
-            </div>
-          </template>
-        </ElTableColumn>
-        <ElTableColumn prop="cid" label="CID" width="84" align="center" />
-        <ElTableColumn prop="name" label="商品名" min-width="260" show-overflow-tooltip />
-        <ElTableColumn label="显示" width="88" align="center">
-          <template #default="{ row }">
+      <ArtTable
+        :loading="loading"
+        :data="list"
+        :columns="tableColumns"
+        :pagination="pagination"
+        row-key="cid"
+        class="main-table"
+        @selection-change="handleSelectionChange"
+        @pagination:current-change="handleCurrentChange"
+        @pagination:size-change="handleSizeChange"
+      >
+        <template #operation="{ row }">
+          <div class="op-cell">
             <ElSwitch
-              :model-value="Number(row.status) === 1 ? 1 : 0"
+              :model-value="isRowAllSwitchOn(row) ? 1 : 0"
               :active-value="1"
               :inactive-value="0"
-              @change="(value) => handleToggle(row, 'status', Number(value) as 0 | 1)"
+              @change="(val) => handleRowAll(row, Number(val) as 0 | 1)"
             />
-          </template>
-        </ElTableColumn>
-        <ElTableColumn label="分类" width="160" align="center">
-          <template #default="{ row }">{{ row.fenlei_name || row.fenlei || '-' }}</template>
-        </ElTableColumn>
-        <ElTableColumn label="货源" width="160" align="center">
-          <template #default="{ row }">{{ row.docking_name || row.docking || '-' }}</template>
-        </ElTableColumn>
+            <ArtButtonTable type="edit" @click="openEditDialog(row)" />
+          </div>
+        </template>
 
-        <ElTableColumn v-for="item in SWITCH_FIELDS" :key="item.key" :label="item.label" width="110" align="center">
-          <template #default="{ row }">
-            <ElSwitch
-              :model-value="Number(row[item.key]) === 1 ? 1 : 0"
-              :active-value="1"
-              :inactive-value="0"
-              @change="(value) => handleToggle(row, item.key, Number(value) as 0 | 1)"
-            />
-          </template>
-        </ElTableColumn>
-      </ElTable>
+        <template #status="{ row }">
+          <ElSwitch
+            :model-value="Number(row.status) === 1 ? 1 : 0"
+            :active-value="1"
+            :inactive-value="0"
+            @change="(value) => handleToggle(row, 'status', Number(value) as 0 | 1)"
+          />
+        </template>
 
-      <div class="pager-wrap">
-        <ElPagination
-          background
-          layout="prev, pager, next, jumper, ->, total, sizes"
-          :total="pagination.total"
-          :current-page="pagination.current"
-          :page-size="pagination.size"
-          :page-sizes="[20, 50, 100, 200]"
-          @current-change="handleCurrentChange"
-          @size-change="handleSizeChange"
-        />
-      </div>
+        <template #fenleiName="{ row }">{{ row.fenlei_name || row.fenlei || '-' }}</template>
+        <template #dockingName="{ row }">{{ row.docking_name || row.docking || '-' }}</template>
+
+        <template v-for="item in SWITCH_FIELDS" :key="`slot-${item.key}`" #[item.key]="{ row }">
+          <ElSwitch
+            :model-value="Number(row[item.key]) === 1 ? 1 : 0"
+            :active-value="1"
+            :inactive-value="0"
+            @change="(value) => handleToggle(row, item.key, Number(value) as 0 | 1)"
+          />
+        </template>
+      </ArtTable>
     </ElCard>
 
-    <ElDialog v-model="quick.visible" title="快速配置（按对象匹配 CID）" width="860px" top="8vh" destroy-on-close>
+    <ElDialog
+      v-model="quick.visible"
+      title="快速配置（按对象匹配 CID）"
+      width="860px"
+      top="8vh"
+      destroy-on-close
+    >
       <div class="quick-dialog" v-loading="quick.loading || quick.matchedLoading">
         <ElRow :gutter="12">
           <ElCol :xs="24" :md="8">
@@ -162,12 +189,7 @@
           <ElCol :xs="24" :md="16">
             <div class="config-top-actions">
               <span class="toolbar-label">全部开关</span>
-              <ElSwitch
-                :model-value="quickAllSwitchOn ? 1 : 0"
-                :active-value="1"
-                :inactive-value="0"
-                @change="(val) => handleQuickAllSwitch(Boolean(val))"
-              />
+              <ElSwitch :model-value="quickAllSwitchOn" @change="handleQuickAllSwitch" />
             </div>
           </ElCol>
         </ElRow>
@@ -236,7 +258,9 @@
                 </template>
               </ElTableColumn>
               <ElTableColumn label="序号" width="78" align="center">
-                <template #default="scope">{{ (quick.goodsPage - 1) * quick.goodsSize + scope.$index + 1 }}</template>
+                <template #default="scope">{{
+                  (quick.goodsPage - 1) * quick.goodsSize + scope.$index + 1
+                }}</template>
               </ElTableColumn>
               <ElTableColumn prop="cid" label="ID" width="90" align="center" />
               <ElTableColumn prop="name" label="名称" min-width="300" show-overflow-tooltip />
@@ -250,7 +274,7 @@
                 :total="quick.goodsTotal"
                 :current-page="quick.goodsPage"
                 :page-size="quick.goodsSize"
-                :page-sizes="[20, 50, 100]"
+                :page-sizes="[10, 20, 50, 100]"
                 @current-change="onQuickGoodsPageChange"
                 @size-change="onQuickGoodsSizeChange"
               />
@@ -260,7 +284,9 @@
 
         <template v-else>
           <div class="panel-block">
-            <div class="panel-title">选择{{ isFenleiMode ? '分类' : '货源' }}（{{ isSingleMode ? '单选' : '多选' }}）</div>
+            <div class="panel-title"
+              >选择{{ isFenleiMode ? '分类' : '货源' }}（{{ isSingleMode ? '单选' : '多选' }}）</div
+            >
             <ElSpace wrap>
               <ElInput
                 v-model.trim="quick.sourceKeyword"
@@ -288,7 +314,9 @@
                 </template>
               </ElTableColumn>
               <ElTableColumn label="序号" width="78" align="center">
-                <template #default="scope">{{ (quick.sourcePage - 1) * quick.sourceSize + scope.$index + 1 }}</template>
+                <template #default="scope">{{
+                  (quick.sourcePage - 1) * quick.sourceSize + scope.$index + 1
+                }}</template>
               </ElTableColumn>
               <ElTableColumn prop="id" label="ID" width="90" align="center" />
               <ElTableColumn prop="name" label="名称" min-width="260" show-overflow-tooltip />
@@ -302,7 +330,7 @@
                 :total="sourceRowsFiltered.length"
                 :current-page="quick.sourcePage"
                 :page-size="quick.sourceSize"
-                :page-sizes="[20, 50, 100]"
+                :page-sizes="[10, 20, 50, 100]"
                 @current-change="onQuickSourcePageChange"
                 @size-change="onQuickSourceSizeChange"
               />
@@ -339,7 +367,9 @@
                 </template>
               </ElTableColumn>
               <ElTableColumn label="序号" width="78" align="center">
-                <template #default="scope">{{ (quick.matchedPage - 1) * quick.matchedSize + scope.$index + 1 }}</template>
+                <template #default="scope">{{
+                  (quick.matchedPage - 1) * quick.matchedSize + scope.$index + 1
+                }}</template>
               </ElTableColumn>
               <ElTableColumn prop="cid" label="ID" width="90" align="center" />
               <ElTableColumn prop="name" label="名称" min-width="320" show-overflow-tooltip />
@@ -353,7 +383,7 @@
                 :total="matchedRowsFiltered.length"
                 :current-page="quick.matchedPage"
                 :page-size="quick.matchedSize"
-                :page-sizes="[20, 50, 100]"
+                :page-sizes="[10, 20, 50, 100]"
                 @current-change="onQuickMatchedPageChange"
                 @size-change="onQuickMatchedSizeChange"
               />
@@ -365,33 +395,43 @@
       <template #footer>
         <ElSpace>
           <ElButton @click="quick.visible = false">取消</ElButton>
-          <ElButton type="primary" :loading="quick.submitting" @click="submitQuickConfig">确定</ElButton>
+          <ElButton type="primary" :loading="quick.submitting" @click="submitQuickConfig"
+            >确定</ElButton
+          >
         </ElSpace>
       </template>
     </ElDialog>
 
-    <ElDialog v-model="edit.visible" width="720px" class="edit-dialog" title="编辑商品配置" destroy-on-close>
+    <ElDialog
+      v-model="edit.visible"
+      width="720px"
+      class="edit-dialog"
+      title="编辑商品配置"
+      destroy-on-close
+    >
       <div class="edit-head">
         <div class="edit-meta">CID: {{ edit.cid || '-' }}</div>
         <div class="edit-name">{{ edit.name || '-' }}</div>
       </div>
       <div class="edit-body">
         <div class="edit-grid">
-        <div v-for="item in CONFIG_FIELDS" :key="`edit-${item.key}`" class="config-item">
-          <span class="config-label">{{ item.label }}</span>
-          <ElSwitch
-            :model-value="edit.form[item.key]"
-            :active-value="1"
-            :inactive-value="0"
-            @change="(v) => setEditConfig(item.key, Number(v) as 0 | 1)"
-          />
+          <div v-for="item in CONFIG_FIELDS" :key="`edit-${item.key}`" class="config-item">
+            <span class="config-label">{{ item.label }}</span>
+            <ElSwitch
+              :model-value="edit.form[item.key]"
+              :active-value="1"
+              :inactive-value="0"
+              @change="(v) => setEditConfig(item.key, Number(v) as 0 | 1)"
+            />
+          </div>
         </div>
-      </div>
       </div>
       <template #footer>
         <ElSpace>
           <ElButton @click="edit.visible = false">取消</ElButton>
-          <ElButton type="primary" :loading="edit.submitting" @click="submitEditConfig">保存</ElButton>
+          <ElButton type="primary" :loading="edit.submitting" @click="submitEditConfig"
+            >保存</ElButton
+          >
         </ElSpace>
       </template>
     </ElDialog>
@@ -399,8 +439,8 @@
 </template>
 
 <script setup lang="ts">
-  import { Search } from '@element-plus/icons-vue'
   import { ElMessage } from 'element-plus'
+  import type { ColumnOption } from '@/types/component'
   import {
     fetchWkkgBatchUpdate,
     fetchWkkgFenleiOptions,
@@ -427,6 +467,10 @@
     | 'shoudongjiaojuankg'
     | 'anquanmoshikg'
     | 'zhsrzkg'
+    | 'kechengzhuanhuankg'
+    | 'shichangxiugaikg'
+    | 'zhouqixiugaikg'
+    | 'yjyxuexijilukg'
 
   type ConfigFieldKey = 'status' | SwitchKey
   type MatchMode =
@@ -449,10 +493,17 @@
     { key: 'kjxxkg', label: '课件休息' },
     { key: 'shoudongjiaojuankg', label: '手动交卷' },
     { key: 'anquanmoshikg', label: '安全模式' },
-    { key: 'zhsrzkg', label: '智慧树日志' }
+    { key: 'zhsrzkg', label: '智慧树日志' },
+    { key: 'kechengzhuanhuankg', label: '转换课程' },
+    { key: 'shichangxiugaikg', label: '改时长' },
+    { key: 'zhouqixiugaikg', label: '改周期' },
+    { key: 'yjyxuexijilukg', label: '易教育学习记录' }
   ]
 
-  const CONFIG_FIELDS: Array<{ key: ConfigFieldKey; label: string }> = [{ key: 'status', label: '显示' }, ...SWITCH_FIELDS]
+  const CONFIG_FIELDS: Array<{ key: ConfigFieldKey; label: string }> = [
+    { key: 'status', label: '显示' },
+    ...SWITCH_FIELDS
+  ]
 
   const loading = ref(false)
   const showSearchBar = ref(false)
@@ -476,9 +527,40 @@
 
   const pagination = reactive({
     current: 1,
-    size: 20,
+    size: 10,
     total: 0
   })
+
+  const columnChecks = ref<ColumnOption<WkkgItem>[]>([
+    { type: 'selection', width: 46, disabled: true },
+    {
+      prop: 'operation',
+      label: '操作',
+      width: 180,
+      align: 'center',
+      useSlot: true,
+      disabled: true
+    },
+    { prop: 'cid', label: 'CID', width: 84, align: 'center' },
+    { prop: 'name', label: '商品名', minWidth: 260, showOverflowTooltip: true },
+    { prop: 'status', label: '显示', width: 88, align: 'center', useSlot: true },
+    { prop: 'fenleiName', label: '分类', width: 160, align: 'center', useSlot: true },
+    { prop: 'dockingName', label: '货源', width: 160, align: 'center', useSlot: true },
+    ...SWITCH_FIELDS.map((item) => ({
+      prop: item.key,
+      label: item.label,
+      width: 110,
+      align: 'center' as const,
+      useSlot: true
+    }))
+  ])
+
+  const tableColumns = computed(() =>
+    columnChecks.value.filter((columnItem) => {
+      const visible = columnItem.visible ?? columnItem.checked
+      return visible !== false
+    })
+  )
 
   const buildDefaultConfig = (): Record<ConfigFieldKey, 0 | 1> => ({
     status: 1,
@@ -493,7 +575,11 @@
     kjxxkg: 0,
     shoudongjiaojuankg: 0,
     anquanmoshikg: 0,
-    zhsrzkg: 0
+    zhsrzkg: 0,
+    kechengzhuanhuankg: 0,
+    shichangxiugaikg: 0,
+    zhouqixiugaikg: 0,
+    yjyxuexijilukg: 0
   })
 
   const quick = reactive({
@@ -507,7 +593,7 @@
     goodsFenlei: undefined as number | undefined,
     goodsDocking: undefined as number | undefined,
     goodsPage: 1,
-    goodsSize: 50,
+    goodsSize: 10,
     goodsTotal: 0,
     goodsRows: [] as WkkgItem[],
     goodsSingleId: null as number | null,
@@ -515,13 +601,13 @@
 
     sourceKeyword: '',
     sourcePage: 1,
-    sourceSize: 50,
+    sourceSize: 10,
     sourceSingleId: null as number | null,
     sourceMultiIds: [] as number[],
 
     matchedKeyword: '',
     matchedPage: 1,
-    matchedSize: 50,
+    matchedSize: 10,
     matchedRows: [] as WkkgItem[],
     matchedChecked: [] as number[]
   })
@@ -548,20 +634,30 @@
       .filter((item) => item.id > 0)
   )
 
-  const fenleiFilterOptions = computed(() => fenleiRows.value.map((item) => ({ value: item.id, label: `[${item.id}] ${item.name}` })))
-  const huoyuanFilterOptions = computed(() => huoyuanRows.value.map((item) => ({ value: item.id, label: `[${item.id}] ${item.name}` })))
+  const fenleiFilterOptions = computed(() =>
+    fenleiRows.value.map((item) => ({ value: item.id, label: `[${item.id}] ${item.name}` }))
+  )
+  const huoyuanFilterOptions = computed(() =>
+    huoyuanRows.value.map((item) => ({ value: item.id, label: `[${item.id}] ${item.name}` }))
+  )
 
   const isGoodsMode = computed(() => quick.mode.endsWith('goods'))
   const isFenleiMode = computed(() => quick.mode.includes('fenlei'))
   const isSingleMode = computed(() => quick.mode.startsWith('single_'))
 
-  const selectedGoodsCount = computed(() => (isSingleMode.value ? (quick.goodsSingleId ? 1 : 0) : quick.goodsMultiIds.length))
+  const selectedGoodsCount = computed(() =>
+    isSingleMode.value ? (quick.goodsSingleId ? 1 : 0) : quick.goodsMultiIds.length
+  )
 
-  const sourceRowsCurrent = computed(() => (isFenleiMode.value ? fenleiRows.value : huoyuanRows.value))
+  const sourceRowsCurrent = computed(() =>
+    isFenleiMode.value ? fenleiRows.value : huoyuanRows.value
+  )
   const sourceRowsFiltered = computed(() => {
     const kw = quick.sourceKeyword.trim().toLowerCase()
     if (!kw) return sourceRowsCurrent.value
-    return sourceRowsCurrent.value.filter((item) => `${item.id}`.includes(kw) || item.name.toLowerCase().includes(kw))
+    return sourceRowsCurrent.value.filter(
+      (item) => `${item.id}`.includes(kw) || item.name.toLowerCase().includes(kw)
+    )
   })
   const sourceRowsPaged = computed(() => {
     const start = (quick.sourcePage - 1) * quick.sourceSize
@@ -571,20 +667,36 @@
   const matchedRowsFiltered = computed(() => {
     const kw = quick.matchedKeyword.trim().toLowerCase()
     if (!kw) return quick.matchedRows
-    return quick.matchedRows.filter((item) => `${item.cid}`.includes(kw) || String(item.name || '').toLowerCase().includes(kw))
+    return quick.matchedRows.filter(
+      (item) =>
+        `${item.cid}`.includes(kw) ||
+        String(item.name || '')
+          .toLowerCase()
+          .includes(kw)
+    )
   })
   const matchedRowsPaged = computed(() => {
     const start = (quick.matchedPage - 1) * quick.matchedSize
     return matchedRowsFiltered.value.slice(start, start + quick.matchedSize)
   })
 
-  const selectedSourceCount = computed(() => (isSingleMode.value ? (quick.sourceSingleId ? 1 : 0) : quick.sourceMultiIds.length))
-  const goodsPageIds = computed(() => quick.goodsRows.map((row) => Number(row.cid)).filter((id) => id > 0))
-  const sourcePageIds = computed(() => sourceRowsPaged.value.map((row) => Number(row.id)).filter((id) => id > 0))
-  const matchedPageIds = computed(() => matchedRowsPaged.value.map((row) => Number(row.cid)).filter((id) => id > 0))
+  const selectedSourceCount = computed(() =>
+    isSingleMode.value ? (quick.sourceSingleId ? 1 : 0) : quick.sourceMultiIds.length
+  )
+  const goodsPageIds = computed(() =>
+    quick.goodsRows.map((row) => Number(row.cid)).filter((id) => id > 0)
+  )
+  const sourcePageIds = computed(() =>
+    sourceRowsPaged.value.map((row) => Number(row.id)).filter((id) => id > 0)
+  )
+  const matchedPageIds = computed(() =>
+    matchedRowsPaged.value.map((row) => Number(row.cid)).filter((id) => id > 0)
+  )
 
-  const isGoodsPageAllChecked = computed(() =>
-    goodsPageIds.value.length > 0 && goodsPageIds.value.every((id) => quick.goodsMultiIds.includes(id))
+  const isGoodsPageAllChecked = computed(
+    () =>
+      goodsPageIds.value.length > 0 &&
+      goodsPageIds.value.every((id) => quick.goodsMultiIds.includes(id))
   )
   const isGoodsPageIndeterminate = computed(() => {
     if (!goodsPageIds.value.length) return false
@@ -592,28 +704,39 @@
     return checkedCount > 0 && checkedCount < goodsPageIds.value.length
   })
 
-  const isSourcePageAllChecked = computed(() =>
-    sourcePageIds.value.length > 0 && sourcePageIds.value.every((id) => quick.sourceMultiIds.includes(id))
+  const isSourcePageAllChecked = computed(
+    () =>
+      sourcePageIds.value.length > 0 &&
+      sourcePageIds.value.every((id) => quick.sourceMultiIds.includes(id))
   )
   const isSourcePageIndeterminate = computed(() => {
     if (!sourcePageIds.value.length) return false
-    const checkedCount = sourcePageIds.value.filter((id) => quick.sourceMultiIds.includes(id)).length
+    const checkedCount = sourcePageIds.value.filter((id) =>
+      quick.sourceMultiIds.includes(id)
+    ).length
     return checkedCount > 0 && checkedCount < sourcePageIds.value.length
   })
 
-  const isMatchedPageAllChecked = computed(() =>
-    matchedPageIds.value.length > 0 && matchedPageIds.value.every((id) => quick.matchedChecked.includes(id))
+  const isMatchedPageAllChecked = computed(
+    () =>
+      matchedPageIds.value.length > 0 &&
+      matchedPageIds.value.every((id) => quick.matchedChecked.includes(id))
   )
   const isMatchedPageIndeterminate = computed(() => {
     if (!matchedPageIds.value.length) return false
-    const checkedCount = matchedPageIds.value.filter((id) => quick.matchedChecked.includes(id)).length
+    const checkedCount = matchedPageIds.value.filter((id) =>
+      quick.matchedChecked.includes(id)
+    ).length
     return checkedCount > 0 && checkedCount < matchedPageIds.value.length
   })
 
   const selectedRowsAllSwitchOn = computed(
     () => selectedRows.value.length > 0 && selectedRows.value.every((row) => isRowAllSwitchOn(row))
   )
-  const quickAllSwitchOn = computed(() => CONFIG_FIELDS.every((item) => Number(quickConfig[item.key]) === 1))
+  const hasSelectedRows = computed(() => selectedRows.value.length > 0)
+  const quickAllSwitchOn = computed(() =>
+    CONFIG_FIELDS.every((item) => Number(quickConfig[item.key]) === 1)
+  )
 
   let matchedTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -667,6 +790,7 @@
       })
       const rows = Array.isArray(data.list) ? data.list : []
       list.value = rows.slice().sort((a, b) => Number(a.cid) - Number(b.cid))
+      selectedRows.value = []
       pagination.total = Number(data.total || 0)
     } catch (error) {
       ElMessage.error(resolveErrorMessage(error, '加载配置列表失败'))
@@ -685,6 +809,10 @@
     query.docking = undefined
     query.status = undefined
     await loadList(true)
+  }
+
+  const handleRefresh = async () => {
+    await loadList()
   }
 
   const handleSelectionChange = (rows: WkkgItem[]) => {
@@ -770,7 +898,9 @@
     }
   }
 
-  const handleBatchAllSwitch = async (checked: boolean) => {
+  const handleBatchAllSwitch = async (value: string | number | boolean) => {
+    if (!hasSelectedRows.value) return
+    const checked = value === true || value === 1 || value === '1'
     await handleBatchAll(checked ? 1 : 0)
   }
 
@@ -792,10 +922,13 @@
       ElMessage.warning('CID 无效')
       return
     }
-    const updates = CONFIG_FIELDS.reduce((acc, item) => {
-      acc[item.key] = Number(edit.form[item.key]) === 1 ? 1 : 0
-      return acc
-    }, {} as Record<string, number>)
+    const updates = CONFIG_FIELDS.reduce(
+      (acc, item) => {
+        acc[item.key] = Number(edit.form[item.key]) === 1 ? 1 : 0
+        return acc
+      },
+      {} as Record<string, number>
+    )
     edit.submitting = true
     try {
       await fetchWkkgUpdate(edit.cid, updates)
@@ -819,7 +952,8 @@
     })
   }
 
-  const handleQuickAllSwitch = (checked: boolean) => {
+  const handleQuickAllSwitch = (value: string | number | boolean) => {
+    const checked = value === true || value === 1 || value === '1'
     setQuickConfigAll(checked ? 1 : 0)
   }
 
@@ -841,10 +975,10 @@
     quick.goodsFenlei = undefined
     quick.goodsDocking = undefined
     quick.goodsPage = 1
-    quick.goodsSize = 50
+    quick.goodsSize = 10
     quick.sourceKeyword = ''
     quick.sourcePage = 1
-    quick.sourceSize = 50
+    quick.sourceSize = 10
     resetQuickSelection()
     Object.assign(quickConfig, buildDefaultConfig())
     await loadQuickGoods(true)
@@ -904,7 +1038,8 @@
     await loadQuickGoods()
   }
 
-  const isGoodsChecked = (cid: number) => (isSingleMode.value ? quick.goodsSingleId === cid : quick.goodsMultiIds.includes(cid))
+  const isGoodsChecked = (cid: number) =>
+    isSingleMode.value ? quick.goodsSingleId === cid : quick.goodsMultiIds.includes(cid)
 
   const toggleGoodsChecked = (cid: number, checked: boolean) => {
     if (isSingleMode.value) {
@@ -938,7 +1073,8 @@
     quick.sourcePage = 1
   }
 
-  const isSourceChecked = (id: number) => (isSingleMode.value ? quick.sourceSingleId === id : quick.sourceMultiIds.includes(id))
+  const isSourceChecked = (id: number) =>
+    isSingleMode.value ? quick.sourceSingleId === id : quick.sourceMultiIds.includes(id)
 
   const toggleSourceChecked = (id: number, checked: boolean) => {
     if (isSingleMode.value) {
@@ -1006,7 +1142,9 @@
     try {
       const map = new Map<number, WkkgItem>()
       for (const id of selectedIds) {
-        const items = isFenleiMode.value ? await fetchAllByScope({ fenlei: id }) : await fetchAllByScope({ docking: id })
+        const items = isFenleiMode.value
+          ? await fetchAllByScope({ fenlei: id })
+          : await fetchAllByScope({ docking: id })
         items.forEach((item) => {
           const cid = Number(item.cid)
           if (!cid || map.has(cid)) return
@@ -1061,19 +1199,28 @@
 
   const collectQuickTargetIds = () => {
     if (isGoodsMode.value) {
-      return isSingleMode.value ? (quick.goodsSingleId ? [quick.goodsSingleId] : []) : quick.goodsMultiIds
+      return isSingleMode.value
+        ? quick.goodsSingleId
+          ? [quick.goodsSingleId]
+          : []
+        : quick.goodsMultiIds
     }
     return quick.matchedChecked
   }
 
   const submitQuickConfig = async () => {
-    const ids = collectQuickTargetIds().map((id) => Number(id)).filter((id) => id > 0)
+    const ids = collectQuickTargetIds()
+      .map((id) => Number(id))
+      .filter((id) => id > 0)
     if (!ids.length) return ElMessage.warning('请先选择要配置的商品')
 
-    const updates = CONFIG_FIELDS.reduce((acc, item) => {
-      acc[item.key] = Number(quickConfig[item.key]) === 1 ? 1 : 0
-      return acc
-    }, {} as Record<string, number>)
+    const updates = CONFIG_FIELDS.reduce(
+      (acc, item) => {
+        acc[item.key] = Number(quickConfig[item.key]) === 1 ? 1 : 0
+        return acc
+      },
+      {} as Record<string, number>
+    )
 
     quick.submitting = true
     try {
@@ -1104,6 +1251,7 @@
 
   .table-card {
     border: 1px solid #e6ecf5;
+    border-radius: 12px;
   }
 
   .table-header {
@@ -1113,7 +1261,7 @@
     gap: 8px;
   }
 
-  .table-header h3 {
+  .table-title {
     margin: 0;
     font-size: 16px;
     font-weight: 700;
@@ -1121,7 +1269,11 @@
   }
 
   .toolbar-row {
-    margin-bottom: 12px;
+    margin: 10px 0 12px;
+    padding: 10px 12px;
+    border: 1px dashed #d8e2f0;
+    border-radius: 10px;
+    background: #f8fbff;
   }
 
   .toolbar-label {
@@ -1133,6 +1285,17 @@
     margin-top: 14px;
     display: flex;
     justify-content: flex-end;
+  }
+
+  .main-table {
+    :deep(.el-table__header th.el-table__cell) {
+      background: #f8fafc;
+    }
+
+    :deep(.el-table__cell) {
+      padding-top: 10px;
+      padding-bottom: 10px;
+    }
   }
 
   .main-keyword {
@@ -1312,5 +1475,3 @@
     }
   }
 </style>
-
-

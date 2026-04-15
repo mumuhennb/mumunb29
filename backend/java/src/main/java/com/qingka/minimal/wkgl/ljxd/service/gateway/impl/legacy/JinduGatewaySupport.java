@@ -22,11 +22,15 @@ public class JinduGatewaySupport {
   private static final Set<String> SUPPORTED = Set.of(
     "29",
     "xuemei",
+    "axx",
+    "aixuexi",
     "tom",
     "liunian",
     "benz",
     "cy",
     "hzw",
+    "skyriver",
+    "tianhe",
     "xy",
     "yqsl",
     "xg",
@@ -51,13 +55,27 @@ public class JinduGatewaySupport {
     return switch (pt) {
       case "29", "xuemei", "tom", "yqsl", "xg", "29oid" ->
         plainChadan(huoyuan, localOrder);
+      case "axx", "aixuexi" -> axx(localOrder, huoyuan);
       case "liunian" -> liunian(huoyuan, localOrder);
       case "xy" -> xy(huoyuan, localOrder);
       case "benz" -> benz(huoyuan, localOrder);
       case "cy" -> cy(huoyuan, localOrder);
       case "hzw" -> hzw(huoyuan, localOrder);
+      case "skyriver", "tianhe" -> skyriver(huoyuan, localOrder);
       default -> null;
     };
+  }
+
+  private Map<String, Object> axx(Map<String, Object> localOrder, Map<String, Object> huoyuan) {
+    String url = LegacyGatewaySupportUtils.buildUrl(huoyuan.get("url"), "/api/query");
+    Map<String, Object> form = new LinkedHashMap<>();
+    form.put("username", LegacyGatewaySupportUtils.text(localOrder.get("user")));
+    String yid = LegacyGatewaySupportUtils.trimToNull(localOrder.get("yid"));
+    if (yid != null) {
+      form.put("id", yid);
+    }
+    Map<String, Object> resp = httpClient.postForm(url, form, null);
+    return adaptListProgress(resp, localOrder, false);
   }
 
   private Map<String, Object> plainChadan(Map<String, Object> huoyuan, Map<String, Object> localOrder) {
@@ -199,6 +217,19 @@ public class JinduGatewaySupport {
     form.put("key", LegacyGatewaySupportUtils.text(huoyuan.get("pass")));
     form.put("username", LegacyGatewaySupportUtils.text(localOrder.get("user")));
     form.put("id", LegacyGatewaySupportUtils.text(localOrder.get("yid")));
+    Map<String, Object> resp = httpClient.postForm(url, form, null);
+    return adaptListProgress(resp, localOrder, false);
+  }
+
+  private Map<String, Object> skyriver(Map<String, Object> huoyuan, Map<String, Object> localOrder) {
+    String url = LegacyGatewaySupportUtils.buildUrl(huoyuan.get("url"), "/api.php?act=jdtb");
+    Map<String, Object> form = new LinkedHashMap<>();
+    form.put("username", LegacyGatewaySupportUtils.text(localOrder.get("user")));
+    form.put("pass", LegacyGatewaySupportUtils.text(localOrder.get("pass")));
+    form.put("kcid", LegacyGatewaySupportUtils.text(localOrder.get("kcid")));
+    form.put("noun", LegacyGatewaySupportUtils.text(localOrder.get("noun")));
+    form.put("school", LegacyGatewaySupportUtils.text(localOrder.get("school")));
+    form.put("kcname", LegacyGatewaySupportUtils.text(localOrder.get("kcname")));
     Map<String, Object> resp = httpClient.postForm(url, form, null);
     return adaptListProgress(resp, localOrder, false);
   }

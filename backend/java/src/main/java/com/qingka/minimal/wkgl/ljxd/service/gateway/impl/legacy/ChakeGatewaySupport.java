@@ -27,11 +27,15 @@ public class ChakeGatewaySupport {
   private static final Set<String> SUPPORTED = Set.of(
     "29",
     "xuemei",
+    "axx",
+    "aixuexi",
     "tom",
     "liunian",
     "cy",
     "hzw",
     "benz",
+    "skyriver",
+    "tianhe",
     "yqsl",
     "xg",
     "yl",
@@ -66,6 +70,8 @@ public class ChakeGatewaySupport {
     return switch (pt) {
       case "29", "xuemei", "tom", "liunian", "cy", "benz", "yqsl", "xg" ->
         plainGet(huoyuan, classRow, school, username, password, true);
+      case "axx", "aixuexi" -> axxGet(huoyuan, classRow, school, username, password);
+      case "skyriver", "tianhe" -> plainGet(huoyuan, classRow, school, username, password, true);
       case "hzw", "29oid" -> plainGet(huoyuan, classRow, school, username, password, false);
       case "yl" -> yl(huoyuan, classRow, school, username, password);
       case "xxtgf" -> xxtgf(huoyuan, school, username, password);
@@ -290,6 +296,25 @@ public class ChakeGatewaySupport {
     } catch (Exception ex) {
       return LegacyGatewaySupportUtils.fail("学习通查课失败: " + ex.getMessage());
     }
+  }
+
+  private Map<String, Object> axxGet(Map<String, Object> huoyuan,
+                                     Map<String, Object> classRow,
+                                     String school,
+                                     String username,
+                                     String password) {
+    String url = LegacyGatewaySupportUtils.buildUrl(huoyuan.get("url"), "/api/get");
+    Map<String, Object> form = new LinkedHashMap<>();
+    form.put("token", LegacyGatewaySupportUtils.firstNonBlank(
+      huoyuan.get("token"),
+      huoyuan.get("pass"),
+      huoyuan.get("user")
+    ));
+    form.put("platform", LegacyGatewaySupportUtils.text(classRow.get("getnoun")));
+    form.put("school", school);
+    form.put("user", username);
+    form.put("pass", password);
+    return httpClient.postForm(url, form, null);
   }
 
   private Map<String, Object> zjygfLike(Map<String, Object> huoyuan,

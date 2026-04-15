@@ -1,385 +1,221 @@
 ﻿<template>
   <div class="yjdj-page" v-loading="loading">
-    <ElRow :gutter="12" class="layout-row">
-      <ElCol :xs="24" :md="7" :lg="6" class="left-pane">
-        <ElCard shadow="never" class="left-card">
-          <template #header>
-            <div class="card-head">
-              <h3>货源配置</h3>
-              <ElTag type="success" effect="light">{{ huoyuanList.length }} 条</ElTag>
-            </div>
-          </template>
+    <ArtSearchBar
+      class="yjdj-search"
+      v-show="showSearchBar"
+      v-model="searchForm"
+      :items="searchItems"
+      :span="6"
+      :is-expand="false"
+      :show-expand="true"
+      :search-button-first="true"
+      @search="search"
+      @reset="resetFilters"
+    />
 
-          <ElForm label-position="top">
-            <ElFormItem label="接口类型">
-              <ElSelect
-                v-model="interfaceType"
-                clearable
-                placeholder="请选择接口"
-                @change="onInterfaceChange"
-              >
-                <ElOption
-                  v-for="item in interfaceOptions"
-                  :key="item.value"
-                  :label="item.label"
-                  :value="item.value"
-                />
-              </ElSelect>
-            </ElFormItem>
+    <ElCard shadow="never" class="main-card art-table-card yjdj-table-card">
+      <template #header>
+        <div class="card-head">
+          <h3>一键对接</h3>
+          <ElSpace wrap>
+            <ElTag type="success" effect="light">{{ filteredGoods.length }} 条</ElTag>
+            <ElTag type="info" effect="plain">已勾选 {{ selectedCount }} 条</ElTag>
+            <ElTag type="warning" effect="plain">上次同步 {{ lastCacheAt || '-' }}</ElTag>
+          </ElSpace>
+        </div>
+      </template>
 
-            <ElFormItem label="货源选择">
+      <ArtTableHeader
+        v-model:columns="columnChecks"
+        v-model:showSearchBar="showSearchBar"
+        :loading="loading"
+        layout="search,refresh,size,fullscreen,columns,settings"
+        fullClass="yjdj-table-card"
+        @refresh="refreshRemote"
+      >
+        <template #left>
+          <ElSpace wrap class="toolbar-left-actions">
+            <ElButton type="success" :loading="actionLoading.batchAdd" @click="batchAdd">
+              确认上架
+            </ElButton>
+            <ElButton type="primary" plain :loading="actionLoading.balance" @click="checkBalance">
+              查余额
+            </ElButton>
+            <ElButton :loading="actionLoading.refresh" @click="refreshRemote">刷新货源</ElButton>
+            <ElDropdown @command="handleQuickCommand">
+              <ElButton>
+                快捷操作
+                <ElIcon class="el-icon--right"><ArrowDown /></ElIcon>
+              </ElButton>
+              <template #dropdown>
+                <ElDropdownMenu>
+                  <ElDropdownItem command="replaceKeyword">关键词更换</ElDropdownItem>
+                  <ElDropdownItem command="updatePrice">更新已对接商品价格</ElDropdownItem>
+                  <ElDropdownItem command="updateContent">更新已对接商品说明</ElDropdownItem>
+                  <ElDropdownItem command="updateName">更新已上架商品名称</ElDropdownItem>
+                </ElDropdownMenu>
+              </template>
+            </ElDropdown>
+          </ElSpace>
+        </template>
+      </ArtTableHeader>
+
+      <section class="dock-bar">
+        <ElForm
+          class="dock-form"
+          :label-position="isMobile ? 'top' : 'left'"
+          :label-width="isMobile ? 'auto' : '74px'"
+        >
+          <div class="dock-grid">
+            <ElFormItem label="上架分类" class="dock-item cate-item">
               <ElSelect
-                v-model="currentHid"
+                v-model="dock.cateId"
                 clearable
                 filterable
-                placeholder="请选择货源"
-                @change="onHuoyuanChange"
+                placeholder="请选择分类"
+                @change="onCateSelectChange"
               >
+                <ElOption label="请选择分类" value="" />
+                <ElOption label="+ 添加新分类" :value="CREATE_CATE_SENTINEL" />
                 <ElOption
-                  v-for="item in huoyuanList"
-                  :key="String(item.hid)"
-                  :label="toText(item.name || `货源#${item.hid}`)"
-                  :value="Number(item.hid)"
+                  v-for="item in localCateList"
+                  :key="String(item.id)"
+                  :label="toText(item.name || item.id)"
+                  :value="String(item.id)"
                 />
               </ElSelect>
             </ElFormItem>
 
-            <div class="left-actions">
-              <ElButton type="primary" :loading="actionLoading.balance" @click="checkBalance">
-                查余额
-              </ElButton>
-            </div>
-          </ElForm>
+            <ElFormItem label="加价方式" class="dock-item mode-item">
+              <ElSelect v-model="dock.addMode">
+                <ElOption label="加法" value="1" />
+                <ElOption label="乘法" value="2" />
+                <ElOption label="乘后加" value="3" />
+              </ElSelect>
+            </ElFormItem>
 
-          <div class="ops-inline">
-            <h4>关键词更换</h4>
-            <ElForm label-position="top" @submit.prevent>
-              <ElFormItem label="旧关键词">
-                <ElInput v-model.trim="ops.oldKeyword" placeholder="要替换的关键词" />
-              </ElFormItem>
-              <ElFormItem label="新关键词">
-                <ElInput v-model="ops.newKeyword" placeholder="替换为的关键词（可空）" />
-              </ElFormItem>
-              <ElButton
-                type="warning"
-                plain
-                class="ops-main-btn"
-                :loading="actionLoading.replaceKeyword"
-                @click="replaceKeyword"
-              >
-                执行更换
-              </ElButton>
-            </ElForm>
-
-            <h4 class="ops-title-gap">更新操作</h4>
-            <div class="ops-inline-buttons">
-              <ElButton type="primary" :loading="actionLoading.updatePrice" @click="updatePrice">
-                更新已对接商品价格
-              </ElButton>
-              <ElButton
-                type="primary"
-                plain
-                :loading="actionLoading.updateContent"
-                @click="updateContent"
-              >
-                更新已对接商品说明
-              </ElButton>
-              <ElButton
-                type="warning"
-                plain
-                :loading="actionLoading.updateName"
-                @click="updateName"
-              >
-                更新已上架商品名称
-              </ElButton>
-            </div>
-          </div>
-
-          <div class="sync-row">
-            <span class="sync-dot" :class="{ active: !!lastCacheAt }"></span>
-            <span>上次同步：</span>
-            <strong>{{ lastCacheAt || '-' }}</strong>
-          </div>
-        </ElCard>
-      </ElCol>
-
-      <ElCol :xs="24" :md="17" :lg="18" class="right-pane">
-        <ElCard shadow="never" class="main-card">
-          <template #header>
-            <div class="card-head">
-              <h3>一键对接</h3>
-              <ElTag type="info" effect="light">{{ filteredGoods.length }} 条</ElTag>
-            </div>
-          </template>
-
-          <ElForm label-position="top" @submit.prevent>
-            <div class="grid-4">
-              <ElFormItem label="关键词">
-                <ElInput
-                  v-model.trim="filters.keywords"
-                  clearable
-                  placeholder="课程名称 / CID"
-                  @keyup.enter="search"
-                />
-              </ElFormItem>
-
-              <ElFormItem v-if="isAdvanced" label="分类（高级）">
-                <ElSelect
-                  v-model="filters.advCate"
-                  clearable
-                  filterable
-                  placeholder="全部分类"
-                  @change="search"
-                >
-                  <ElOption label="全部分类" value="" />
-                  <ElOption
-                    v-for="item in advancedCateOptions"
-                    :key="item.value"
-                    :label="item.label"
-                    :value="item.value"
-                  />
-                </ElSelect>
-              </ElFormItem>
-
-              <ElFormItem v-else label="分类（通用）">
-                <ElInput
-                  v-model.trim="filters.searchCate"
-                  clearable
-                  placeholder="请输入分类编号"
-                  @keyup.enter="search"
-                />
-              </ElFormItem>
-
-              <ElFormItem label="CID">
-                <ElInput
-                  v-model.trim="filters.searchCid"
-                  clearable
-                  placeholder="输入商品 CID"
-                  @keyup.enter="search"
-                />
-              </ElFormItem>
-
-              <ElFormItem label="对接状态">
-                <ElSelect v-model="filters.dockStatus" @change="search">
-                  <ElOption label="全部" value="" />
-                  <ElOption label="已对接" value="docked" />
-                  <ElOption label="未对接" value="undocked" />
-                </ElSelect>
-              </ElFormItem>
-            </div>
-
-            <div class="search-actions">
-              <ElButton type="primary" size="small" @click="search">搜索</ElButton>
-              <ElButton size="small" @click="resetFilters">重置</ElButton>
-              <ElButton
-                type="primary"
-                size="small"
-                :loading="actionLoading.batchAdd"
-                @click="batchAdd"
-              >
-                确认上架
-              </ElButton>
-              <ElButton plain size="small" :loading="actionLoading.refresh" @click="refreshRemote">
-                刷新货源
-              </ElButton>
-            </div>
-          </ElForm>
-
-          <ElForm label-position="top" @submit.prevent>
-            <div class="grid-3">
-              <ElFormItem label="上架分类">
-                <ElSelect
-                  v-model="dock.cateId"
-                  clearable
-                  filterable
-                  placeholder="请选择分类"
-                  @change="onCateSelectChange"
-                >
-                  <ElOption label="请选择分类" value="" />
-                  <ElOption label="+ 添加新分类" :value="CREATE_CATE_SENTINEL" />
-                  <ElOption
-                    v-for="item in localCateList"
-                    :key="String(item.id)"
-                    :label="toText(item.name || item.id)"
-                    :value="String(item.id)"
-                  />
-                </ElSelect>
-              </ElFormItem>
-
-              <ElFormItem label="加价方式">
-                <ElSelect v-model="dock.addMode">
-                  <ElOption label="加法" value="1" />
-                  <ElOption label="乘法" value="2" />
-                  <ElOption label="乘后加" value="3" />
-                </ElSelect>
-              </ElFormItem>
-
-              <ElFormItem label="加价系数">
-                <ElInputNumber
-                  v-model="dock.addCode"
-                  :min="0"
-                  :step="0.01"
-                  :precision="2"
-                  class="w-full"
-                />
-              </ElFormItem>
-
-              <ElFormItem v-if="dock.addMode === '3'" label="固定加价">
-                <ElInputNumber
-                  v-model="dock.addPlus"
-                  :min="0"
-                  :step="0.01"
-                  :precision="2"
-                  class="w-full"
-                />
-              </ElFormItem>
-            </div>
-          </ElForm>
-
-          <div class="stat-row">
-            <div
-              >共计 <b>{{ filteredGoods.length }}</b> 条商品</div
-            >
-            <div
-              >已勾选 <b>{{ selectedCount }}</b> 条</div
-            >
-            <div
-              >当前货源： <b>{{ currentHuoyuanName || '-' }}</b></div
-            >
-            <div
-              >当前接口： <b>{{ interfaceLabel(interfaceType) }}</b></div
-            >
-          </div>
-
-          <ElTable
-            ref="goodsTableRef"
-            :data="pageGoods"
-            row-key="cid"
-            size="small"
-            border
-            max-height="calc(100vh - 520px)"
-            empty-text="暂无商品"
-            @selection-change="onGoodsSelectionChange"
-          >
-            <ElTableColumn
-              type="selection"
-              width="46"
-              align="center"
-              :selectable="(row) => !isDocked(row)"
-            />
-
-            <ElTableColumn label="一键对接" width="92" align="center">
-              <template #default="{ row }">
-                <ElButton
-                  v-if="!isDocked(row)"
-                  type="primary"
-                  text
-                  size="small"
-                  :loading="actionLoading.quickCid === goodsCid(row)"
-                  @click="quickDock(row)"
-                >
-                  一键对接
-                </ElButton>
-                <ElTag v-else type="success" size="small">已对接</ElTag>
-              </template>
-            </ElTableColumn>
-
-            <ElTableColumn prop="cid" label="CID" width="84" align="center" sortable />
-
-            <ElTableColumn label="分类" width="120" align="center">
-              <template #default="{ row }">
-                {{ row.fenleiname || row.category_name || row.fenlei || '未配置' }}
-              </template>
-            </ElTableColumn>
-
-            <ElTableColumn label="课程名称" min-width="170" show-overflow-tooltip>
-              <template #default="{ row }">
-                <div class="name-cell" :title="toText(row.name || '')">{{ row.name || '-' }}</div>
-              </template>
-            </ElTableColumn>
-
-            <ElTableColumn label="加价价格" width="96" align="center">
-              <template #default="{ row }">
-                <span class="mono">{{ newPrice(row) }}</span>
-              </template>
-            </ElTableColumn>
-
-            <ElTableColumn label="当前价格" width="96" align="center">
-              <template #default="{ row }">
-                <span class="mono">{{ row.localPrice ?? '-' }}</span>
-              </template>
-            </ElTableColumn>
-
-            <ElTableColumn label="课程价格" width="96" align="center">
-              <template #default="{ row }">
-                <span class="mono">{{ row.price ?? '-' }}</span>
-              </template>
-            </ElTableColumn>
-
-            <ElTableColumn label="对接状态" width="96" align="center">
-              <template #default="{ row }">
-                <ElTag :type="isDocked(row) ? 'success' : 'info'" size="small">
-                  {{ isDocked(row) ? '已对接' : '未对接' }}
-                </ElTag>
-              </template>
-            </ElTableColumn>
-          </ElTable>
-
-          <div class="pager">
-            <ElPagination
-              background
-              :layout="paginationLayout"
-              :total="filteredGoods.length"
-              :current-page="page.current"
-              :page-size="page.size"
-              :page-sizes="pageSizes"
-              @current-change="(v) => (page.current = v)"
-              @size-change="onSizeChange"
-            />
-          </div>
-
-          <div v-if="taskList.length" class="task-board">
-            <div class="task-board-title">批量任务队列</div>
-            <div v-for="task in taskList" :key="task.id" class="task-item">
-              <div class="task-item-head">
-                <div class="task-title"
-                  >{{ taskActionLabel(task.action) }} #{{ task.id.slice(0, 8) }}</div
-                >
-                <ElTag :type="taskStatusType(task.status)" size="small">{{ task.status }}</ElTag>
-              </div>
-              <ElProgress
-                :percentage="Number(task.progress || 0)"
-                :status="
-                  task.status === 'failed'
-                    ? 'exception'
-                    : task.status === 'success'
-                      ? 'success'
-                      : undefined
-                "
-                :stroke-width="8"
+            <ElFormItem label="加价系数" class="dock-item rate-item">
+              <ElInputNumber
+                v-model="dock.addCode"
+                :min="0"
+                :step="0.01"
+                :precision="2"
+                class="w-full"
               />
-              <div class="task-meta">
-                处理 {{ task.processed || 0 }}/{{ task.total || 0 }}，成功
-                {{ task.successCount || 0 }}，失败
-                {{ task.failCount || 0 }}
-              </div>
-              <div class="task-actions">
-                <ElButton
-                  v-if="task.retryable"
-                  text
-                  type="danger"
-                  size="small"
-                  @click="retryTask(task)"
-                >
-                  重试失败项
-                </ElButton>
-                <span class="task-msg">{{ task.message || '-' }}</span>
-              </div>
-            </div>
+            </ElFormItem>
+
+            <ElFormItem
+              label="固定加价"
+              class="dock-item plus-item"
+              :class="{ hidden: dock.addMode !== '3' }"
+            >
+              <ElInputNumber
+                v-model="dock.addPlus"
+                :min="0"
+                :step="0.01"
+                :precision="2"
+                class="w-full"
+              />
+            </ElFormItem>
           </div>
-        </ElCard>
-      </ElCol>
-    </ElRow>
+        </ElForm>
+      </section>
+
+      <ArtTable
+        ref="goodsTableRef"
+        row-key="cid"
+        :loading="loading"
+        :data="pageGoods"
+        :columns="tableColumns"
+        :pagination="pagination"
+        :pagination-options="paginationOptions"
+        empty-text="暂无商品"
+        empty-height="360px"
+        @selection-change="onGoodsSelectionChange"
+        @pagination:current-change="(v) => (page.current = v)"
+        @pagination:size-change="onSizeChange"
+      >
+        <template #operation="{ row }">
+          <ElButton
+            v-if="!isDocked(row)"
+            type="primary"
+            text
+            size="small"
+            :loading="actionLoading.quickCid === goodsCid(row)"
+            @click="quickDock(row)"
+          >
+            一键对接
+          </ElButton>
+          <ElTag v-else type="success" size="small">已对接</ElTag>
+        </template>
+
+        <template #fenleiName="{ row }">
+          {{ row.fenleiname || row.category_name || row.fenlei || '未配置' }}
+        </template>
+
+        <template #name="{ row }">
+          <div class="name-cell" :title="toText(row.name || '')">{{ row.name || '-' }}</div>
+        </template>
+
+        <template #newPrice="{ row }">
+          <span class="mono">{{ newPrice(row) }}</span>
+        </template>
+
+        <template #localPrice="{ row }">
+          <span class="mono">{{ row.localPrice ?? '-' }}</span>
+        </template>
+
+        <template #price="{ row }">
+          <span class="mono">{{ row.price ?? '-' }}</span>
+        </template>
+
+        <template #dockStatus="{ row }">
+          <ElTag :type="isDocked(row) ? 'success' : 'info'" size="small">
+            {{ isDocked(row) ? '已对接' : '未对接' }}
+          </ElTag>
+        </template>
+      </ArtTable>
+
+      <div v-if="taskList.length" class="task-board">
+        <div class="task-board-title">批量任务队列</div>
+        <div v-for="task in taskList" :key="task.id" class="task-item">
+          <div class="task-item-head">
+            <div class="task-title"
+              >{{ taskActionLabel(task.action) }} #{{ task.id.slice(0, 8) }}</div
+            >
+            <ElTag :type="taskStatusType(task.status)" size="small">{{ task.status }}</ElTag>
+          </div>
+          <ElProgress
+            :percentage="Number(task.progress || 0)"
+            :status="
+              task.status === 'failed'
+                ? 'exception'
+                : task.status === 'success'
+                  ? 'success'
+                  : undefined
+            "
+            :stroke-width="8"
+          />
+          <div class="task-meta">
+            处理 {{ task.processed || 0 }}/{{ task.total || 0 }}，成功
+            {{ task.successCount || 0 }}，失败
+            {{ task.failCount || 0 }}
+          </div>
+          <div class="task-actions">
+            <ElButton
+              v-if="task.retryable"
+              text
+              type="danger"
+              size="small"
+              @click="retryTask(task)"
+            >
+              重试失败项
+            </ElButton>
+            <span class="task-msg">{{ task.message || '-' }}</span>
+          </div>
+        </div>
+      </div>
+    </ElCard>
 
     <ElDialog
       v-model="createCateVisible"
@@ -406,12 +242,36 @@
         </ElButton>
       </template>
     </ElDialog>
+
+    <ElDialog
+      v-model="replaceDialogVisible"
+      title="关键词更换"
+      width="460px"
+      destroy-on-close
+      :close-on-click-modal="false"
+    >
+      <ElForm label-position="top" @submit.prevent>
+        <ElFormItem label="旧关键词">
+          <ElInput v-model.trim="ops.oldKeyword" placeholder="要替换的关键词" />
+        </ElFormItem>
+        <ElFormItem label="新关键词">
+          <ElInput v-model="ops.newKeyword" placeholder="替换为的关键词（可空）" />
+        </ElFormItem>
+      </ElForm>
+      <template #footer>
+        <ElButton @click="replaceDialogVisible = false">取消</ElButton>
+        <ElButton type="primary" :loading="actionLoading.replaceKeyword" @click="replaceKeyword">
+          执行更换
+        </ElButton>
+      </template>
+    </ElDialog>
   </div>
 </template>
 
 <script setup lang="ts">
+  import { ArrowDown } from '@element-plus/icons-vue'
   import { ElMessage, ElMessageBox } from 'element-plus'
-  import type { TableInstance } from 'element-plus'
+  import type { ColumnOption } from '@/types/component'
   import {
     fetchYjdjAddClass,
     fetchYjdjCreateTask,
@@ -448,6 +308,7 @@
   const loading = computed(() => loadingCount.value > 0)
   const isMobile = ref((window.innerWidth || document.documentElement.clientWidth) <= 768)
   const pageVisible = ref(document.visibilityState !== 'hidden')
+  const showSearchBar = ref(true)
 
   const actionLoading = reactive({
     balance: false,
@@ -461,8 +322,30 @@
     updateContent: false,
     updateName: false
   })
-  const interfaceType = ref('')
-  const currentHid = ref<number | null>(null)
+  const searchForm = reactive({
+    interfaceType: '',
+    currentHid: undefined as number | undefined,
+    keywords: '',
+    searchCate: '',
+    searchCid: '',
+    advCate: '',
+    dockStatus: ''
+  })
+  const interfaceType = computed({
+    get: () => String(searchForm.interfaceType || ''),
+    set: (value: string) => {
+      searchForm.interfaceType = String(value || '')
+    }
+  })
+  const currentHid = computed<number | null>({
+    get: () => {
+      const n = Number(searchForm.currentHid)
+      return Number.isFinite(n) && n > 0 ? n : null
+    },
+    set: (value) => {
+      searchForm.currentHid = value == null ? undefined : Number(value)
+    }
+  })
   const currentHuoyuanName = ref('')
   const lastCacheAt = ref('')
 
@@ -470,14 +353,6 @@
   const localCateList = ref<YjdjFenleiItem[]>([])
   const allGoods = ref<YjdjGoodsItem[]>([])
   const remoteCate = ref<Array<Record<string, any>>>([])
-
-  const filters = reactive({
-    keywords: '',
-    searchCate: '',
-    searchCid: '',
-    advCate: '',
-    dockStatus: ''
-  })
 
   const dock = reactive({
     cateId: '',
@@ -488,17 +363,17 @@
 
   const page = reactive({
     current: 1,
-    size: 100
+    size: 10
   })
   const CREATE_CATE_SENTINEL = '__create_fenlei__'
 
-  const paginationLayout = computed(() =>
-    isMobile.value ? 'prev, pager, next' : 'prev, pager, next, jumper, ->, total, sizes'
-  )
-  const pageSizes = computed(() =>
-    isMobile.value ? [30, 50, 100, 200] : [50, 100, 200, 500, 1000]
-  )
-  const goodsTableRef = ref<TableInstance>()
+  const pageSizes = computed(() => [10, 50, 100, 200, 500, 1000, 2000, 5000])
+  const paginationOptions = computed(() => ({
+    pageSizes: pageSizes.value,
+    align: 'center' as const,
+    layout: isMobile.value ? 'prev, pager, next' : 'total, prev, pager, next, sizes, jumper'
+  }))
+  const goodsTableRef = ref<any>()
   const selectedCidSet = ref<Set<string>>(new Set())
   const taskList = ref<YjdjTaskItem[]>([])
   let taskTimer: number | null = null
@@ -509,6 +384,7 @@
     newKeyword: ''
   })
   const createCateVisible = ref(false)
+  const replaceDialogVisible = ref(false)
   const createCateName = ref('')
 
   const isAdvanced = computed(() =>
@@ -549,12 +425,121 @@
       })
   })
 
+  const huoyuanOptions = computed(() =>
+    huoyuanList.value.map((item) => ({
+      label: toText(item.name || `货源#${item.hid}`),
+      value: Number(item.hid)
+    }))
+  )
+
+  const searchItems = computed(() => [
+    {
+      key: 'interfaceType',
+      label: '接口类型',
+      type: 'select',
+      props: {
+        clearable: true,
+        placeholder: '请选择接口',
+        options: interfaceOptions.map((item) => ({ label: item.label, value: item.value }))
+      }
+    },
+    {
+      key: 'currentHid',
+      label: '货源选择',
+      type: 'select',
+      props: {
+        clearable: true,
+        filterable: true,
+        placeholder: '请选择货源',
+        options: huoyuanOptions.value
+      }
+    },
+    {
+      key: 'keywords',
+      label: '关键词',
+      type: 'input',
+      props: {
+        clearable: true,
+        placeholder: '课程名称 / CID'
+      }
+    },
+    {
+      key: 'advCate',
+      label: '分类',
+      type: 'select',
+      hidden: !isAdvanced.value,
+      props: {
+        clearable: true,
+        filterable: true,
+        placeholder: '全部分类',
+        options: [{ label: '全部分类', value: '' }, ...advancedCateOptions.value]
+      }
+    },
+    {
+      key: 'searchCate',
+      label: '分类',
+      type: 'input',
+      hidden: isAdvanced.value,
+      props: {
+        clearable: true,
+        placeholder: '请输入分类编号'
+      }
+    },
+    {
+      key: 'searchCid',
+      label: 'CID',
+      type: 'input',
+      props: {
+        clearable: true,
+        placeholder: '输入商品 CID'
+      }
+    },
+    {
+      key: 'dockStatus',
+      label: '对接状态',
+      type: 'select',
+      props: {
+        options: [
+          { label: '全部', value: '' },
+          { label: '已对接', value: 'docked' },
+          { label: '未对接', value: 'undocked' }
+        ]
+      }
+    }
+  ])
+
+  const columnChecks = ref<ColumnOption<YjdjGoodsItem>[]>([
+    { type: 'selection', width: 46, align: 'center', disabled: true },
+    {
+      prop: 'operation',
+      label: '一键对接',
+      width: 98,
+      useSlot: true,
+      align: 'center',
+      disabled: true
+    },
+    { prop: 'cid', label: 'CID', width: 84, align: 'center', sortable: true },
+    { prop: 'fenleiName', label: '分类', width: 120, useSlot: true, align: 'center' },
+    { prop: 'name', label: '课程名称', minWidth: 190, useSlot: true },
+    { prop: 'newPrice', label: '加价价格', width: 100, useSlot: true, align: 'center' },
+    { prop: 'localPrice', label: '当前价格', width: 100, useSlot: true, align: 'center' },
+    { prop: 'price', label: '课程价格', width: 100, useSlot: true, align: 'center' },
+    { prop: 'dockStatus', label: '对接状态', width: 100, useSlot: true, align: 'center' }
+  ])
+
+  const tableColumns = computed(() =>
+    columnChecks.value.filter((col) => {
+      const visible = col.visible ?? col.checked
+      return visible !== false
+    })
+  )
+
   const filteredGoods = computed(() => {
-    const kw = filters.keywords.trim().toLowerCase()
-    const commonCate = filters.searchCate.trim()
-    const cid = filters.searchCid.trim()
-    const advCate = filters.advCate.trim()
-    const dockStatus = filters.dockStatus
+    const kw = searchForm.keywords.trim().toLowerCase()
+    const commonCate = searchForm.searchCate.trim()
+    const cid = searchForm.searchCid.trim()
+    const advCate = searchForm.advCate.trim()
+    const dockStatus = searchForm.dockStatus
     return allGoods.value.filter((item) => {
       if (kw) {
         const name = toText(item.name).toLowerCase()
@@ -578,6 +563,12 @@
     return filteredGoods.value.slice(start, start + page.size)
   })
 
+  const pagination = computed(() => ({
+    current: page.current,
+    size: page.size,
+    total: filteredGoods.value.length
+  }))
+
   const selectedCount = computed(() => {
     const allowSet = new Set(filteredGoods.value.filter((item) => !isDocked(item)).map(goodsCid))
     let count = 0
@@ -590,7 +581,7 @@
   onMounted(async () => {
     window.addEventListener('resize', onResize, { passive: true })
     document.addEventListener('visibilitychange', onVisibilityChange)
-    page.size = isMobile.value ? 30 : 100
+    page.size = 10
     startTaskPolling()
     await Promise.all([loadHuoyuan(), loadFenlei()])
   })
@@ -600,6 +591,22 @@
     document.removeEventListener('visibilitychange', onVisibilityChange)
     stopTaskPolling()
   })
+
+  watch(
+    () => searchForm.interfaceType,
+    (value, oldValue) => {
+      if (value === oldValue) return
+      onInterfaceChange()
+    }
+  )
+
+  watch(
+    () => searchForm.currentHid,
+    (value, oldValue) => {
+      if (value === oldValue) return
+      onHuoyuanChange(value == null ? null : Number(value))
+    }
+  )
 
   watch(
     () => filteredGoods.value.length,
@@ -619,7 +626,7 @@
     () => isMobile.value,
     () => {
       if (!pageSizes.value.includes(page.size)) {
-        page.size = isMobile.value ? 30 : 100
+        page.size = 10
         page.current = 1
       }
     }
@@ -634,10 +641,6 @@
     if (pageVisible.value) {
       void loadTaskList(true)
     }
-  }
-
-  function interfaceLabel(v: string | number) {
-    return interfaceOptions.find((item) => item.value === String(v || ''))?.label || '-'
   }
 
   function toText(v: unknown) {
@@ -725,7 +728,7 @@
   }
 
   function syncSelection() {
-    const table = goodsTableRef.value
+    const table = goodsTableRef.value?.elTableRef
     if (!table) return
     table.clearSelection()
     pageGoods.value.forEach((row) => {
@@ -785,11 +788,17 @@
   }
 
   function onInterfaceChange() {
-    filters.advCate = ''
-    filters.searchCate = ''
+    searchForm.advCate = ''
+    searchForm.searchCate = ''
     page.current = 1
+    if (!interfaceType.value) {
+      allGoods.value = []
+      remoteCate.value = []
+      selectedCidSet.value = new Set()
+      return
+    }
     if (currentHid.value) {
-      loadGoods()
+      void loadGoods()
     }
   }
 
@@ -822,7 +831,7 @@
       ElMessage.warning('请先选择接口类型')
       return
     }
-    loadGoods()
+    void loadGoods()
   }
 
   function onCateSelectChange(value: string | number) {
@@ -849,11 +858,13 @@
   }
 
   function resetFilters() {
-    filters.keywords = ''
-    filters.searchCate = ''
-    filters.searchCid = ''
-    filters.advCate = ''
-    filters.dockStatus = ''
+    searchForm.interfaceType = ''
+    searchForm.currentHid = undefined
+    searchForm.keywords = ''
+    searchForm.searchCate = ''
+    searchForm.searchCid = ''
+    searchForm.advCate = ''
+    searchForm.dockStatus = ''
     page.current = 1
     nextTick(syncSelection)
   }
@@ -861,6 +872,25 @@
   function onSizeChange(size: number) {
     page.size = size
     page.current = 1
+  }
+
+  function handleQuickCommand(command: string | number) {
+    const cmd = String(command || '')
+    if (cmd === 'replaceKeyword') {
+      replaceDialogVisible.value = true
+      return
+    }
+    if (cmd === 'updatePrice') {
+      void updatePrice()
+      return
+    }
+    if (cmd === 'updateContent') {
+      void updateContent()
+      return
+    }
+    if (cmd === 'updateName') {
+      void updateName()
+    }
   }
 
   function taskActionLabel(action: string) {
@@ -1016,14 +1046,14 @@
         interfaceType: interfaceType.value,
         list: cids
       })
-      const html = [
-        `本次勾选：<b>${preview.selectedCount}</b>`,
-        `可新增：<b style="color:var(--el-color-success)">${preview.willAddCount}</b>`,
-        `已存在：<b>${preview.existsCount}</b>`,
-        `上游缺失：<b>${preview.missingCount}</b>`
+      const previewLines = [
+        `本次勾选：${preview.selectedCount}`,
+        `可新增：${preview.willAddCount}`,
+        `已存在：${preview.existsCount}`,
+        `上游缺失：${preview.missingCount}`
       ]
       if (preview.missingSample?.length) {
-        html.push(`缺失示例：${preview.missingSample.slice(0, 8).join('、')}`)
+        previewLines.push(`缺失示例：${preview.missingSample.slice(0, 8).join('、')}`)
       }
 
       if (preview.willAddCount <= 0) {
@@ -1031,11 +1061,10 @@
         return
       }
 
-      await ElMessageBox.confirm(html.join('<br/>'), '上架前预检', {
+      await ElMessageBox.confirm(previewLines.join('\n'), '上架前预检', {
         type: 'warning',
         confirmButtonText: '确认提交任务',
-        cancelButtonText: '取消',
-        dangerouslyUseHTMLString: true
+        cancelButtonText: '取消'
       })
 
       const task = await fetchYjdjCreateTask({
@@ -1109,6 +1138,7 @@
         newKeyword: ops.newKeyword
       })
       ElMessage.success('替换关键词成功')
+      replaceDialogVisible.value = false
       allGoods.value = allGoods.value.map((item) => {
         const oldName = toText(item.name)
         return oldName.includes(oldKeyword)
@@ -1185,37 +1215,51 @@
 
 <style scoped lang="scss">
   .yjdj-page {
-    --line: var(--el-border-color-light);
-    --soft: var(--el-fill-color-light);
-    --soft-strong: color-mix(in srgb, var(--el-color-primary-light-9) 65%, var(--el-fill-color-light));
-    --surface-card: var(--el-bg-color-overlay);
-    --text-muted: var(--el-text-color-secondary);
-    --text-brand: var(--el-color-primary);
-    --dot-idle: var(--el-text-color-placeholder);
-    --dot-active: var(--el-color-success);
-    --dot-active-glow: color-mix(in srgb, var(--el-color-success) 22%, transparent);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
     padding-bottom: 8px;
-    background: radial-gradient(
-      circle at 0 0,
-      color-mix(in srgb, var(--el-color-primary-light-9) 35%, var(--el-bg-color-page)) 0,
-      var(--el-bg-color-page) 55%,
-      color-mix(in srgb, var(--el-bg-color-page) 75%, var(--el-fill-color)) 100%
-    );
-    border-radius: 12px;
   }
 
-  .left-card,
-  .main-card {
-    border: 1px solid var(--line);
+  .yjdj-search {
+    :deep(.el-form-item) {
+      margin-bottom: 12px;
+    }
+
+    :deep(.el-form-item__label) {
+      padding-bottom: 6px;
+      line-height: 1.2;
+    }
+
+    :deep(.el-input__wrapper),
+    :deep(.el-select__wrapper),
+    :deep(.el-input-number .el-input__wrapper) {
+      min-height: 36px;
+    }
+
+    :deep(.action-buttons-wrapper .el-button) {
+      min-width: 92px;
+      height: 34px;
+    }
+
+    :deep(.action-buttons-wrapper) {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+  }
+
+  .yjdj-table-card {
+    border: 1px solid var(--el-border-color-lighter);
 
     :deep(.el-card__header) {
-      padding: 9px 12px;
-      border-bottom: 1px solid var(--line);
-      background: linear-gradient(90deg, var(--soft-strong), var(--surface-card));
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--el-border-color-lighter);
     }
 
     :deep(.el-card__body) {
-      padding: 10px;
+      padding: 12px;
     }
   }
 
@@ -1224,97 +1268,77 @@
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    min-height: 24px;
     flex-wrap: wrap;
 
     h3 {
       margin: 0;
-      font-size: 16px;
+      font-size: 18px;
       font-weight: 700;
-      line-height: 1.2;
     }
   }
 
-  .left-actions :deep(.el-button) {
-    height: 34px;
-    font-size: 14px;
-    width: 100%;
-    margin-left: 0;
-  }
-
-  .left-actions {
-    display: block;
-    margin-bottom: 10px;
-  }
-
-  .sync-row {
-    margin-top: 10px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 12px;
-    color: var(--text-muted);
-  }
-
-  .sync-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--dot-idle);
-  }
-
-  .sync-dot.active {
-    background: var(--dot-active);
-    box-shadow: 0 0 0 3px var(--dot-active-glow);
-  }
-
-  .grid-4,
-  .grid-3 {
-    display: grid;
-    gap: 8px;
-  }
-
-  .grid-4 {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
-  .grid-3 {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .search-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: stretch;
-    gap: 6px;
-    margin-bottom: 6px;
-
+  .toolbar-left-actions {
     :deep(.el-button) {
-      min-width: 90px;
+      min-width: 92px;
       height: 34px;
-      padding: 0 12px;
-      margin-left: 0;
-    }
-
-    :deep(.el-button + .el-button) {
-      margin-left: 0;
     }
   }
 
-  .stat-row {
-    margin-bottom: 10px;
-    padding: 8px 10px;
-    border-radius: 10px;
-    border: 1px dashed var(--line);
-    background: var(--surface-card);
+  .dock-bar {
+    margin-top: 10px;
+    margin-bottom: 12px;
+    padding: 0;
+  }
+
+  .dock-grid {
     display: flex;
     flex-wrap: wrap;
-    gap: 12px;
-    font-size: 13px;
+    align-items: flex-start;
+    gap: 10px 14px;
+  }
 
-    b {
-      color: var(--text-brand);
+  .dock-form {
+    :deep(.el-form-item) {
+      margin-bottom: 0;
     }
+
+    :deep(.el-form-item__content) {
+      min-width: 0;
+    }
+  }
+
+  .dock-item {
+    :deep(.el-form-item__label) {
+      font-size: 13px;
+      color: var(--el-text-color-secondary);
+      line-height: 34px;
+    }
+
+    :deep(.el-input__wrapper),
+    :deep(.el-select__wrapper),
+    :deep(.el-input-number .el-input__wrapper) {
+      min-height: 34px;
+    }
+  }
+
+  .cate-item {
+    width: 320px;
+  }
+
+  .mode-item {
+    width: 220px;
+  }
+
+  .rate-item {
+    width: 188px;
+  }
+
+  .plus-item {
+    width: 188px;
+  }
+
+  .hidden {
+    display: none;
   }
 
   .name-cell {
@@ -1329,23 +1353,11 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .ellipsis {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .pager {
-    margin-top: 10px;
-    display: flex;
-    justify-content: flex-end;
-  }
-
   .task-board {
     margin-top: 12px;
-    border: 1px solid var(--line);
+    border: 1px solid var(--el-border-color-lighter);
     border-radius: 10px;
-    background: var(--surface-card);
+    background: var(--el-bg-color-overlay);
     padding: 10px;
   }
 
@@ -1358,7 +1370,7 @@
   .task-item + .task-item {
     margin-top: 10px;
     padding-top: 10px;
-    border-top: 1px dashed var(--line);
+    border-top: 1px dashed var(--el-border-color-light);
   }
 
   .task-item-head {
@@ -1377,7 +1389,7 @@
   .task-meta {
     margin-top: 4px;
     font-size: 12px;
-    color: var(--text-muted);
+    color: var(--el-text-color-secondary);
   }
 
   .task-actions {
@@ -1389,45 +1401,7 @@
 
   .task-msg {
     font-size: 12px;
-    color: var(--text-muted);
-  }
-
-  .ops-inline {
-    margin-top: 2px;
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    background: var(--surface-card);
-    padding: 8px;
-
-    h4 {
-      margin: 0 0 8px;
-      font-size: 14px;
-      font-weight: 600;
-      line-height: 1.2;
-    }
-  }
-
-  .ops-title-gap {
-    margin-top: 8px !important;
-  }
-
-  .ops-main-btn {
-    width: 100%;
-    height: 34px;
-    font-size: 13px;
-  }
-
-  .ops-inline-buttons {
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: 8px;
-
-    :deep(.el-button) {
-      width: 100%;
-      height: 34px;
-      margin-left: 0;
-      font-size: 13px;
-    }
+    color: var(--el-text-color-secondary);
   }
 
   .w-full {
@@ -1435,90 +1409,53 @@
   }
 
   :deep(.el-table .cell) {
-    padding-left: 6px;
-    padding-right: 6px;
-  }
-
-  :deep(.el-form-item) {
-    margin-bottom: 10px;
-  }
-
-  :deep(.el-form-item__label) {
-    padding-bottom: 4px;
-    line-height: 1.2;
+    padding-left: 8px;
+    padding-right: 8px;
   }
 
   @media (max-width: 1200px) {
-    .grid-4 {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+    .cate-item {
+      width: 280px;
     }
-  }
 
-  @media (max-width: 900px) {
-    .grid-3 {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+    .mode-item {
+      width: 210px;
     }
-  }
 
-  @media (max-width: 991px) {
-    .left-pane {
-      margin-bottom: 12px;
+    .rate-item,
+    .plus-item {
+      width: 176px;
     }
   }
 
   @media (max-width: 768px) {
-    .left-pane {
-      margin-bottom: 14px;
-    }
-
-    .left-card,
-    .main-card {
+    .yjdj-table-card {
       :deep(.el-card__header) {
-        padding: 8px 10px;
+        padding: 10px 12px;
       }
 
       :deep(.el-card__body) {
-        padding: 8px;
+        padding: 10px;
       }
     }
 
-    .left-actions,
-    .grid-4,
-    .grid-3 {
-      grid-template-columns: 1fr;
-    }
-
-    .search-actions {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 6px;
-      margin-bottom: 4px;
-
-      :deep(.el-button) {
-        width: 100%;
-        min-width: 0;
-        height: 34px;
-      }
+    .cate-item,
+    .mode-item,
+    .rate-item,
+    .plus-item {
+      width: 100%;
     }
 
     .card-head {
-      align-items: center;
-
       h3 {
-        font-size: 14px;
+        font-size: 16px;
       }
     }
 
-    :deep(.el-form-item) {
-      margin-bottom: 8px;
-    }
-
-    :deep(.el-form-item__label) {
-      padding-bottom: 2px;
-    }
-
-    .pager {
-      justify-content: center;
+    .dock-form {
+      :deep(.el-form-item) {
+        margin-bottom: 8px;
+      }
     }
   }
 </style>

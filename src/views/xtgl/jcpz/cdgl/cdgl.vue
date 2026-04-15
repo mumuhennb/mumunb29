@@ -1,6 +1,7 @@
-﻿<template>
+<template>
   <div class="menu-page art-full-height">
     <ArtSearchBar
+      sanitizeOnSearch
       v-model="formFilters"
       :items="formItems"
       :showExpand="false"
@@ -190,6 +191,8 @@
   const defaultParentId = ref(0)
   const lockMenuType = ref(false)
   const roleOptions = ref<SelectOption[]>([])
+  const roleOptionsLoaded = ref(false)
+  const roleOptionsLoading = ref(false)
 
   const permissionContext = reactive({
     menuId: 0,
@@ -236,7 +239,7 @@
   ])
 
   onMounted(() => {
-    Promise.all([getMenuList(), loadRoleOptions()])
+    void getMenuList()
   })
 
   const getMenuList = async (): Promise<void> => {
@@ -244,12 +247,17 @@
     try {
       const list = await fetchGetMenuList({ includeDisabled: true })
       tableData.value = Array.isArray(list) ? (list as MenuRow[]) : []
+      permissionTableData.value = convertPermissionToChildren(tableData.value)
+    } catch (error: any) {
+      ElMessage.error(error?.message || '菜单数据加载失败')
     } finally {
       loading.value = false
     }
   }
 
   const loadRoleOptions = async (): Promise<void> => {
+    if (roleOptionsLoaded.value || roleOptionsLoading.value) return
+    roleOptionsLoading.value = true
     try {
       const pageSize = 200
       let current = 1
@@ -274,8 +282,11 @@
       roleOptions.value = Array.from(roleMap.entries())
         .map(([value, label]) => ({ value, label }))
         .sort((a, b) => a.value.localeCompare(b.value))
+      roleOptionsLoaded.value = true
     } catch {
       roleOptions.value = []
+    } finally {
+      roleOptionsLoading.value = false
     }
   }
 
@@ -511,14 +522,14 @@
     {
       prop: 'operation',
       label: '操作',
-      width: 430,
-      fixed: 'right',
-      align: 'right',
+      width: 260,
+      align: 'center',
+      headerAlign: 'center',
       formatter: (row: MenuRow) => {
         const buttonStyle = {
           style: {
             display: 'flex',
-            justifyContent: 'flex-end',
+            justifyContent: 'center',
             alignItems: 'center',
             flexWrap: 'nowrap',
             whiteSpace: 'nowrap'
@@ -598,6 +609,7 @@
   ])
 
   const tableData = ref<MenuRow[]>([])
+  const permissionTableData = ref<MenuRow[]>([])
 
   function flattenMenuRows(rows: MenuRow[]): MenuRow[] {
     const out: MenuRow[] = []
@@ -678,16 +690,31 @@
   const handleReset = (): void => {
     Object.assign(formFilters, { ...initialSearchState })
     Object.assign(appliedFilters, { ...initialSearchState })
-    getMenuList()
   }
 
-  const handleSearch = (): void => {
-    Object.assign(appliedFilters, { ...formFilters })
-    getMenuList()
+  const handleSearch = (payload?: Partial<typeof initialSearchState>): void => {
+    const source = payload || formFilters
+    Object.assign(appliedFilters, {
+      name: String(source.name || ''),
+      route: String(source.route || ''),
+      permissionMode: String(source.permissionMode || '')
+    })
   }
 
   const handleRefresh = (): void => {
-    getMenuList()
+    void getMenuList()
+  }
+
+  let lastMenuReloadHintAt = 0
+  const MENU_RELOAD_HINT_INTERVAL = 2000
+
+  const notifyMenuReloadRule = () => {
+    const now = Date.now()
+    if (now - lastMenuReloadHintAt < MENU_RELOAD_HINT_INTERVAL) {
+      return
+    }
+    lastMenuReloadHintAt = now
+    ElMessage.info('菜单与权限路由将在刷新浏览器或重新登录后重新加载生效')
   }
 
   const deepClone = <T,>(obj: T): T => {
@@ -806,7 +833,17 @@
     return results
   }
 
+  const hasSearchFilters = computed(
+    () =>
+      !!String(appliedFilters.name || '').trim() ||
+      !!String(appliedFilters.route || '').trim() ||
+      !!String(appliedFilters.permissionMode || '').trim()
+  )
+
   const filteredTableData = computed(() => {
+    if (!hasSearchFilters.value) {
+      return permissionTableData.value
+    }
     const searchedData = searchMenu(tableData.value)
     return convertPermissionToChildren(searchedData)
   })
@@ -818,7 +855,13 @@
     permissionContext.isEdit = false
   }
 
-  const handleAddMenu = (): void => {
+  const ensureRoleOptionsLoaded = async () => {
+    if (roleOptionsLoaded.value) return
+    await loadRoleOptions()
+  }
+
+  const handleAddMenu = async (): Promise<void> => {
+    await ensureRoleOptionsLoaded()
     resetPermissionContext()
     dialogType.value = 'menu'
     defaultParentId.value = 0
@@ -827,11 +870,12 @@
     dialogVisible.value = true
   }
 
-  const handleAddChildMenu = (row: MenuRow): void => {
+  const handleAddChildMenu = async (row: MenuRow): Promise<void> => {
     if (!row.id) {
       ElMessage.error('菜单ID不存在，无法新增子菜单')
       return
     }
+    await ensureRoleOptionsLoaded()
     resetPermissionContext()
     dialogType.value = 'menu'
     defaultParentId.value = Number(row.id)
@@ -866,7 +910,8 @@
     startAddPermission(row, 'module')
   }
 
-  const handleEditMenu = (row: MenuRow): void => {
+  const handleEditMenu = async (row: MenuRow): Promise<void> => {
+    await ensureRoleOptionsLoaded()
     resetPermissionContext()
     dialogType.value = 'menu'
     defaultParentId.value = Number(row.pid || 0)
@@ -920,6 +965,24 @@
       .replace(/\/{2,}/g, '/')
   }
 
+  const normalizeRoleCodes = (roles?: string[]): string[] => {
+    if (!Array.isArray(roles)) return []
+
+    const dedup = new Set<string>()
+    roles.forEach((item) => {
+      const code = String(item || '').trim()
+      if (!code) return
+      dedup.add(code)
+    })
+    return Array.from(dedup)
+  }
+
+  const normalizeActivePath = (value?: string): string => {
+    const normalized = normalizeRouteValue(value || '')
+    if (!normalized) return ''
+    return toAbsolutePath(normalized)
+  }
+
   const toAbsolutePath = (value: string): string => {
     if (!value) return ''
     return value.startsWith('/') ? value : `/${value}`
@@ -952,20 +1015,26 @@
 
     const preservedButtons = normalizeButtons(previousMeta)
     const preservedModules = normalizeModules(previousMeta)
+    const link = String(formData.link || '').trim()
+    const isIframe = !!formData.isIframe
+
+    if (isIframe && !link) {
+      throw new Error('开启“是否内嵌”时，请填写外部链接')
+    }
 
     const meta: Record<string, any> = {
       title: menuName,
-      icon: formData.icon || '',
+      icon: String(formData.icon || '').trim(),
       keepAlive: !!formData.keepAlive,
       isHide: !!formData.isHide,
       isHideTab: !!formData.isHideTab,
-      link: formData.link || '',
-      isIframe: !!formData.isIframe,
+      link,
+      isIframe,
       showBadge: !!formData.showBadge,
-      showTextBadge: formData.showTextBadge || '',
+      showTextBadge: String(formData.showTextBadge || '').trim(),
       fixedTab: !!formData.fixedTab,
-      activePath: formData.activePath || '',
-      roles: Array.isArray(formData.roles) ? formData.roles : [],
+      activePath: normalizeActivePath(formData.activePath),
+      roles: normalizeRoleCodes(formData.roles),
       isFullPage: !!formData.isFullPage,
       isEnable: formData.isEnable !== false,
       permission: {
@@ -1018,9 +1087,11 @@
         if (permissionContext.isEdit && permissionContext.oldMark) {
           await fetchUpdateMenuAuth(permissionContext.menuId, permissionContext.oldMark, payload)
           ElMessage.success('按钮权限更新成功')
+          notifyMenuReloadRule()
         } else {
           await fetchCreateMenuAuth(permissionContext.menuId, payload)
           ElMessage.success('按钮权限新增成功')
+          notifyMenuReloadRule()
         }
       } else if (submitType === 'module') {
         if (!permissionContext.menuId) {
@@ -1041,9 +1112,11 @@
         if (permissionContext.isEdit && permissionContext.oldMark) {
           await fetchUpdateMenuModule(permissionContext.menuId, permissionContext.oldMark, payload)
           ElMessage.success('模块权限更新成功')
+          notifyMenuReloadRule()
         } else {
           await fetchCreateMenuModule(permissionContext.menuId, payload)
           ElMessage.success('模块权限新增成功')
+          notifyMenuReloadRule()
         }
       } else {
         const previousMeta =
@@ -1057,9 +1130,11 @@
         if (formData.id && Number(formData.id) > 0) {
           await fetchUpdateMenu(Number(formData.id), payload)
           ElMessage.success('菜单更新成功')
+          notifyMenuReloadRule()
         } else {
           await fetchCreateMenu(payload)
           ElMessage.success('菜单新增成功')
+          notifyMenuReloadRule()
         }
       }
 
@@ -1090,6 +1165,7 @@
         meta: nextMeta
       })
       ElMessage.success(nextStatus === 1 ? '菜单已启用' : '菜单已禁用')
+      notifyMenuReloadRule()
       await getMenuList()
     } catch {
       ElMessage.error('状态更新失败')
@@ -1133,6 +1209,7 @@
     try {
       await fetchCreateMenu(payload)
       ElMessage.success('菜单复制成功')
+      notifyMenuReloadRule()
       await getMenuList()
     } catch {
       ElMessage.error('菜单复制失败')
@@ -1173,6 +1250,7 @@
           )
       )
       ElMessage.success(direction === 'up' ? '已上移' : '已下移')
+      notifyMenuReloadRule()
       await getMenuList()
     } catch {
       ElMessage.error('排序更新失败')
@@ -1216,6 +1294,7 @@
       })
       await fetchDeleteMenu(row.id)
       ElMessage.success('删除成功')
+      notifyMenuReloadRule()
       await getMenuList()
     } catch (error) {
       if (error !== 'cancel' && error !== 'close') {
@@ -1250,6 +1329,7 @@
       }
 
       ElMessage.success('删除成功')
+      notifyMenuReloadRule()
       await getMenuList()
     } catch (error) {
       if (error !== 'cancel' && error !== 'close') {

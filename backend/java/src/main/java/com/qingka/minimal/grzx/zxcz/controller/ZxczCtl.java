@@ -44,9 +44,23 @@ public class ZxczCtl {
     @RequestParam(name = "status", required = false) Integer status,
     @RequestParam(name = "keyword", required = false) String keyword,
     @RequestParam(name = "uidKeyword", required = false) String uidKeyword,
+    @RequestParam(name = "startAt", required = false) String startAt,
+    @RequestParam(name = "endAt", required = false) String endAt,
     HttpServletRequest request
   ) {
-    return run(() -> zxczSvc.listOrders(uid(request), page, size, status, keyword, uidKeyword));
+    return run(() -> zxczSvc.listOrders(uid(request), page, size, status, keyword, uidKeyword, startAt, endAt));
+  }
+
+  @GetMapping("/orders/export")
+  public Resp<Map<String, Object>> exportOrders(
+    @RequestParam(name = "status", required = false) Integer status,
+    @RequestParam(name = "keyword", required = false) String keyword,
+    @RequestParam(name = "uidKeyword", required = false) String uidKeyword,
+    @RequestParam(name = "startAt", required = false) String startAt,
+    @RequestParam(name = "endAt", required = false) String endAt,
+    HttpServletRequest request
+  ) {
+    return run(() -> zxczSvc.exportOrders(uid(request), status, keyword, uidKeyword, startAt, endAt));
   }
 
   @PostMapping("/create")
@@ -87,7 +101,7 @@ public class ZxczCtl {
 
   @PostMapping("/repair")
   public Resp<Map<String, Object>> repair(@RequestBody ZxczRepairReq req, HttpServletRequest request) {
-    return run(() -> zxczSvc.repairOrder(uid(request), req == null ? null : req.getOutTradeNo()));
+    return run(() -> zxczSvc.repairOrder(uid(request), req == null ? null : req.getOutTradeNo(), req == null ? null : req.getReason()));
   }
 
   @PostMapping("/kami/verify")

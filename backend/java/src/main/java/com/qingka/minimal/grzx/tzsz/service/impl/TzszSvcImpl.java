@@ -17,8 +17,6 @@ import com.qingka.minimal.grzx.tzsz.support.ChannelSendResult;
 import com.qingka.minimal.grzx.tzsz.support.TzszNotifyChannelSvc;
 import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
-import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -77,7 +75,7 @@ public class TzszSvcImpl implements TzszSvc {
     }
 
     Map<String, Object> oldSettings = mergeDefaults(parseSettings(asString(ctx.user.get("user_settings"))));
-    Map<String, Object> newSettings = buildSettingsFromRequest(oldSettings, request, isAdmin(ctx.uid));
+    Map<String, Object> newSettings = buildSettingsFromRequest(oldSettings, request);
 
     String settingsJson;
     try {
@@ -235,32 +233,14 @@ public class TzszSvcImpl implements TzszSvc {
     return res;
   }
 
-  private Map<String, Object> buildSettingsFromRequest(
-    Map<String, Object> oldSettings,
-    TzszSaveReq request,
-    boolean admin
-  ) {
+  private Map<String, Object> buildSettingsFromRequest(Map<String, Object> oldSettings, TzszSaveReq request) {
     Map<String, Object> settings = mergeDefaults(oldSettings);
 
-    @SuppressWarnings("unchecked")
-    Map<String, Integer> oldEvents = (Map<String, Integer>) settings.get("events");
-    @SuppressWarnings("unchecked")
-    Map<String, Object> oldThresholds = (Map<String, Object>) settings.get("thresholds");
-
     Map<String, Integer> channels = normalizeChannels(request.getChannels());
-    Map<String, Integer> events = normalizeEvents(request.getEvents());
-    Map<String, Object> thresholds = normalizeThresholds(request.getThresholds());
     Map<String, String> quietHours = normalizeQuietHours(request.getQuietHours());
 
-    if (!admin) {
-      events.put("huoyuan_yue", intFlag(oldEvents.get("huoyuan_yue")));
-      thresholds.put("hyyeyzsz", toScale2(asDecimal(oldThresholds.get("hyyeyzsz"))));
-    }
-
     settings.put("channels", channels);
-    settings.put("events", events);
     settings.put("quiet_hours", quietHours);
-    settings.put("thresholds", thresholds);
     return settings;
   }
 
@@ -269,22 +249,6 @@ public class TzszSvcImpl implements TzszSvc {
     map.put("showdoc", intFlag(input == null ? null : input.get("showdoc")));
     map.put("email", intFlag(input == null ? null : input.get("email")));
     map.put("tg", intFlag(input == null ? null : input.get("tg")));
-    return map;
-  }
-
-  private Map<String, Integer> normalizeEvents(Map<String, Integer> input) {
-    Map<String, Integer> map = new LinkedHashMap<>();
-    map.put("login", intFlag(getMapInt(input, "login", 1)));
-    map.put("logout", intFlag(getMapInt(input, "logout", 1)));
-    map.put("gongdan", intFlag(getMapInt(input, "gongdan", 1)));
-    map.put("gonggao", intFlag(getMapInt(input, "gonggao", 0)));
-    map.put("ddwc", intFlag(getMapInt(input, "ddwc", 0)));
-    map.put("ddyckg", intFlag(getMapInt(input, "ddyckg", 1)));
-    map.put("yeyjkg", intFlag(getMapInt(input, "yeyjkg", 1)));
-    map.put("yqzckg", intFlag(getMapInt(input, "yqzckg", 1)));
-    map.put("xgmmkg", intFlag(getMapInt(input, "xgmmkg", 1)));
-    map.put("mrsjkg", intFlag(getMapInt(input, "mrsjkg", 0)));
-    map.put("huoyuan_yue", intFlag(getMapInt(input, "huoyuan_yue", 0)));
     return map;
   }
 
@@ -300,14 +264,6 @@ public class TzszSvcImpl implements TzszSvc {
     Map<String, String> map = new LinkedHashMap<>();
     map.put("start", formatHHmm(start));
     map.put("end", formatHHmm(end));
-    return map;
-  }
-
-  private Map<String, Object> normalizeThresholds(TzszSaveReq.Thresholds thresholdInput) {
-    Map<String, Object> map = new LinkedHashMap<>();
-    map.put("yeyzsz", toScale2(nonNegative(thresholdInput == null ? null : thresholdInput.getYeyzsz())));
-    map.put("apiyeyzsz", toScale2(nonNegative(thresholdInput == null ? null : thresholdInput.getApiyeyzsz())));
-    map.put("hyyeyzsz", toScale2(nonNegative(thresholdInput == null ? null : thresholdInput.getHyyeyzsz())));
     return map;
   }
 
@@ -348,26 +304,13 @@ public class TzszSvcImpl implements TzszSvc {
     channels.putAll(asMap(input.get("channels")));
 
     @SuppressWarnings("unchecked")
-    Map<String, Object> events = (Map<String, Object>) base.get("events");
-    events.putAll(asMap(input.get("events")));
-
-    @SuppressWarnings("unchecked")
     Map<String, Object> quietHours = (Map<String, Object>) base.get("quiet_hours");
     quietHours.putAll(asMap(input.get("quiet_hours")));
     quietHours.put("start", formatHHmm(isHHmm(asString(quietHours.get("start"))) ? asString(quietHours.get("start")) : "22:00"));
     quietHours.put("end", formatHHmm(isHHmm(asString(quietHours.get("end"))) ? asString(quietHours.get("end")) : "08:00"));
 
-    @SuppressWarnings("unchecked")
-    Map<String, Object> thresholds = (Map<String, Object>) base.get("thresholds");
-    thresholds.putAll(asMap(input.get("thresholds")));
-    thresholds.put("yeyzsz", toScale2(nonNegative(asDecimal(thresholds.get("yeyzsz")))));
-    thresholds.put("apiyeyzsz", toScale2(nonNegative(asDecimal(thresholds.get("apiyeyzsz")))));
-    thresholds.put("hyyeyzsz", toScale2(nonNegative(asDecimal(thresholds.get("hyyeyzsz")))));
-
     base.put("channels", normalizeChannels(toIntMap(channels)));
-    base.put("events", normalizeEvents(toIntMap(events)));
     base.put("quiet_hours", Map.of("start", quietHours.get("start"), "end", quietHours.get("end")));
-    base.put("thresholds", thresholds);
     return base;
   }
 
@@ -380,30 +323,11 @@ public class TzszSvcImpl implements TzszSvc {
     channels.put("tg", 0);
     settings.put("channels", channels);
 
-    Map<String, Integer> events = new LinkedHashMap<>();
-    events.put("login", 1);
-    events.put("logout", 1);
-    events.put("gongdan", 1);
-    events.put("gonggao", 0);
-    events.put("ddwc", 0);
-    events.put("ddyckg", 1);
-    events.put("yeyjkg", 1);
-    events.put("yqzckg", 1);
-    events.put("xgmmkg", 1);
-    events.put("mrsjkg", 0);
-    events.put("huoyuan_yue", 0);
-    settings.put("events", events);
-
     Map<String, String> quietHours = new LinkedHashMap<>();
     quietHours.put("start", "22:00");
     quietHours.put("end", "08:00");
     settings.put("quiet_hours", quietHours);
 
-    Map<String, Object> thresholds = new LinkedHashMap<>();
-    thresholds.put("yeyzsz", BigDecimal.ZERO);
-    thresholds.put("apiyeyzsz", BigDecimal.ZERO);
-    thresholds.put("hyyeyzsz", BigDecimal.ZERO);
-    settings.put("thresholds", thresholds);
     return settings;
   }
 
@@ -521,10 +445,6 @@ public class TzszSvcImpl implements TzszSvc {
     return new UserCtx(uid, user, hasUserSettings, hasTgBotToken, hasTgChatId);
   }
 
-  private boolean isAdmin(Integer uid) {
-    return uid != null && uid == 1;
-  }
-
   private boolean isHHmm(String value) {
     return value != null && value.matches("^((2[0-3])|([01]?\\d)):[0-5]\\d$");
   }
@@ -556,42 +476,6 @@ public class TzszSvcImpl implements TzszSvc {
       return Integer.parseInt(String.valueOf(value)) == 1 ? 1 : 0;
     } catch (Exception ex) {
       return 0;
-    }
-  }
-
-  private Integer getMapInt(Map<String, Integer> map, String key, int defaultValue) {
-    if (map == null || !map.containsKey(key)) {
-      return defaultValue;
-    }
-    Integer val = map.get(key);
-    return val == null ? defaultValue : val;
-  }
-
-  private BigDecimal toScale2(BigDecimal value) {
-    if (value == null) {
-      return BigDecimal.ZERO;
-    }
-    return value.setScale(2, RoundingMode.HALF_UP);
-  }
-
-  private BigDecimal nonNegative(BigDecimal value) {
-    if (value == null || value.compareTo(BigDecimal.ZERO) < 0) {
-      return BigDecimal.ZERO;
-    }
-    return value;
-  }
-
-  private BigDecimal asDecimal(Object value) {
-    if (value == null) {
-      return BigDecimal.ZERO;
-    }
-    if (value instanceof BigDecimal decimal) {
-      return decimal;
-    }
-    try {
-      return new BigDecimal(String.valueOf(value));
-    } catch (Exception ex) {
-      return BigDecimal.ZERO;
     }
   }
 

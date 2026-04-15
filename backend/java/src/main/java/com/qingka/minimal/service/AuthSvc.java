@@ -1,11 +1,14 @@
 package com.qingka.minimal.service;
 
+import com.qingka.minimal.common.ApiHttpException;
 import com.qingka.minimal.dao.UserDao;
 import com.qingka.minimal.dto.ForgetPasswordResetReq;
 import com.qingka.minimal.dto.LoginReq;
 import com.qingka.minimal.dto.RegisterReq;
 import com.qingka.minimal.dto.RegisterSendCodeReq;
+import com.qingka.minimal.security.AuthRateLimitSvc;
 import com.qingka.minimal.security.LoginSes;
+import com.qingka.minimal.security.PasswordCodec;
 import com.qingka.minimal.security.TokenBox;
 import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
@@ -13,7 +16,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
-import org.springframework.util.DigestUtils;
 import org.springframework.util.StringUtils;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -26,10 +28,13 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -52,6 +57,8 @@ public class AuthSvc {
 
     private static final int CODE_EXPIRE_SECONDS = 300;
     private static final int CODE_SEND_COOLDOWN_SECONDS = 60;
+    private static final int LOGIN_CAPTCHA_EXPIRE_SECONDS = 300;
+    private static final int LOGIN_CAPTCHA_LENGTH = 4;
     private static final int PASSWORD_MIN_LENGTH = 6;
     private static final String CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     private static final DateTimeFormatter DATE_TIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
@@ -61,21 +68,35 @@ public class AuthSvc {
 
     private final UserDao userDao;
     private final TokenBox tokenStore;
+    private final PasswordCodec passwordCodec;
+    private final AuthRateLimitSvc authRateLimitSvc;
     private final WangkeLogSvc wangkeLogSvc;
     private final SecureRandom secureRandom = new SecureRandom();
+    private final Map<String, LoginCaptchaTicket> loginCaptchaStore = new ConcurrentHashMap<>();
 
-    public AuthSvc(UserDao userDao, TokenBox tokenStore, WangkeLogSvc wangkeLogSvc) {
+    public AuthSvc(
+            UserDao userDao,
+            TokenBox tokenStore,
+            PasswordCodec passwordCodec,
+            AuthRateLimitSvc authRateLimitSvc,
+            WangkeLogSvc wangkeLogSvc
+    ) {
         this.userDao = userDao;
         this.tokenStore = tokenStore;
+        this.passwordCodec = passwordCodec;
+        this.authRateLimitSvc = authRateLimitSvc;
         this.wangkeLogSvc = wangkeLogSvc;
     }
 
     public Map<String, String> login(LoginReq request) {
         String userName = request == null ? null : trim(request.getUserName());
         String password = request == null ? null : trim(request.getPassword());
+        String vercode = request == null ? null : trim(request.getVercode());
+        String captchaId = request == null ? null : trim(request.getCaptchaId());
         if (!StringUtils.hasText(userName) || !StringUtils.hasText(password)) {
             throw new RuntimeException("\u8d26\u53f7\u6216\u5bc6\u7801\u4e0d\u80fd\u4e3a\u7a7a");
         }
+        authRateLimitSvc.checkLogin(currentClientIp(), userName);
 
         Map<String, Object> userRow = userDao.findByUserName(userName);
         if (userRow == null) {
@@ -83,15 +104,28 @@ public class AuthSvc {
             throw new RuntimeException("\u8d26\u53f7\u6216\u5bc6\u7801\u9519\u8bef");
         }
 
-        String dbPass = text(userRow.get("pass"));
-        String inputMd5 = DigestUtils.md5DigestAsHex(password.getBytes(StandardCharsets.UTF_8));
-        if (!password.equals(dbPass) && !inputMd5.equalsIgnoreCase(dbPass)) {
-            Integer uid = toInt(userRow.get("uid"), 0);
+        Integer uid = toInt(userRow.get("uid"), 0);
+        String dbPass = trim(text(userRow.get("pass")));
+        if (!passwordCodec.matches(password, dbPass)) {
             wangkeLogSvc.recordAction(uid, LOG_TYPE_LOGIN, "\u767b\u5f55\u5931\u8d25\uff1a\u5bc6\u7801\u9519\u8bef", "0");
             throw new RuntimeException("\u8d26\u53f7\u6216\u5bc6\u7801\u9519\u8bef");
         }
 
-        Integer uid = toInt(userRow.get("uid"), 0);
+        if (passwordCodec.needsUpgrade(dbPass)) {
+            try {
+                userDao.updatePasswordByUid(uid, passwordCodec.hash(password));
+            } catch (Exception ignore) {
+                // Keep login success path available even if hash upgrade fails this round.
+            }
+        }
+
+        if (isLoginDigitVerifyEnabled()) {
+            if (!StringUtils.hasText(vercode)) {
+                throw new RuntimeException("\u8bf7\u8f93\u5165\u9a8c\u8bc1\u7801");
+            }
+            verifyLoginCaptcha(captchaId, vercode);
+        }
+
         String account = text(userRow.get("user"));
         String email = text(userRow.get("email"));
         List<String> roles = userDao.findRoleKeysByUid(uid);
@@ -100,28 +134,82 @@ public class AuthSvc {
         }
 
         LoginSes session = new LoginSes(uid, account, email, roles);
-        String token = tokenStore.createToken(session);
-        String refreshToken = tokenStore.createRefreshToken();
+        TokenBox.TokenPair tokenPair = tokenStore.issueTokens(session);
+        if (tokenPair == null || !StringUtils.hasText(tokenPair.getToken()) || !StringUtils.hasText(tokenPair.getRefreshToken())) {
+            throw new RuntimeException("登录失败，请稍后重试");
+        }
         wangkeLogSvc.recordAction(uid, LOG_TYPE_LOGIN, "\u767b\u5f55\u6210\u529f", "0");
 
-        return Map.of("token", token, "refreshToken", refreshToken);
+        return Map.of("token", tokenPair.getToken(), "refreshToken", tokenPair.getRefreshToken());
+    }
+
+    public Map<String, String> refresh(String refreshToken) {
+        String normalizedToken = trim(refreshToken);
+        if (!StringUtils.hasText(normalizedToken)) {
+            throw new ApiHttpException(401, "刷新令牌不能为空");
+        }
+
+        TokenBox.TokenPair tokenPair = tokenStore.refreshTokens(normalizedToken);
+        if (tokenPair == null || !StringUtils.hasText(tokenPair.getToken()) || !StringUtils.hasText(tokenPair.getRefreshToken())) {
+            throw new ApiHttpException(401, "登录状态已过期，请重新登录");
+        }
+
+        return Map.of("token", tokenPair.getToken(), "refreshToken", tokenPair.getRefreshToken());
+    }
+
+    public void logout(HttpServletRequest request) {
+        String token = extractBearerToken(request == null ? null : request.getHeader("Authorization"));
+        if (!StringUtils.hasText(token)) {
+            return;
+        }
+
+        LoginSes session = tokenStore.invalidateByAccessToken(token);
+        if (session == null) {
+            return;
+        }
+
+        Integer uid = session.getUserId();
+        if (uid == null || uid <= 0) {
+            return;
+        }
+        wangkeLogSvc.recordAction(uid, "\u9000\u51fa\u767b\u5f55", "\u9000\u51fa\u767b\u5f55\u6210\u529f", "0");
     }
 
     public Map<String, Object> sendLoginCode(RegisterSendCodeReq request) {
-        String qq = normalizeQqUser(request == null ? null : request.getUser());
-        if (qq == null) {
-            throw new RuntimeException("\u8bf7\u8f93\u5165\u6b63\u786e\u7684QQ\u53f7");
+        authRateLimitSvc.checkLoginCaptcha(currentClientIp(), request == null ? null : request.getUser());
+        return getLoginCaptcha();
+    }
+
+    public Map<String, Object> getLoginCaptcha() {
+        if (!isLoginDigitVerifyEnabled()) {
+            throw new RuntimeException("Login captcha is disabled");
         }
-        if (userDao.findByUserName(qq) == null) {
-            throw new RuntimeException("\u8be5\u8d26\u53f7\u4e0d\u5b58\u5728");
-        }
-        return sendCodeInternal(qq, LOGIN_CODE_TYPE, LOGIN_CODE_SUBJECT, LOG_TYPE_LOGIN_CODE);
+        authRateLimitSvc.checkLoginCaptcha(currentClientIp(), null);
+
+        cleanupExpiredLoginCaptcha();
+
+        String captchaId = UUID.randomUUID().toString().replace("-", "");
+        String captchaCode = randomCode(LOGIN_CAPTCHA_LENGTH);
+        loginCaptchaStore.put(
+                captchaId,
+                new LoginCaptchaTicket(captchaCode, LocalDateTime.now().plusSeconds(LOGIN_CAPTCHA_EXPIRE_SECONDS))
+        );
+
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("captchaId", captchaId);
+        response.put("captchaImage", buildCaptchaImageDataUri(captchaCode));
+        response.put("expireSec", LOGIN_CAPTCHA_EXPIRE_SECONDS);
+        return response;
     }
 
     public Map<String, Object> sendRegisterCode(RegisterSendCodeReq request) {
         ensureRegisterEnabled();
+        if (!isRegisterVercodeEnabled()) {
+            throw new RuntimeException("当前注册无需验证码");
+        }
 
         String qq = normalizeQqUser(request == null ? null : request.getUser());
+        authRateLimitSvc.checkRegisterSendCode(currentClientIp(), qq);
         if (qq == null) {
             throw new RuntimeException("\u8bf7\u8f93\u5165\u6b63\u786e\u7684QQ\u53f7");
         }
@@ -133,6 +221,7 @@ public class AuthSvc {
 
     public Map<String, Object> sendForgetPasswordCode(RegisterSendCodeReq request) {
         String qq = normalizeQqUser(request == null ? null : request.getUser());
+        authRateLimitSvc.checkForgetSendCode(currentClientIp(), qq);
         if (qq == null) {
             throw new RuntimeException("\u8bf7\u8f93\u5165\u6b63\u786e\u7684QQ\u53f7");
         }
@@ -147,6 +236,7 @@ public class AuthSvc {
             String qq = normalizeQqUser(request == null ? null : request.getUser());
             String pass = trim(request == null ? null : request.getPass());
             String vercode = trim(request == null ? null : request.getVercode());
+            authRateLimitSvc.checkForgetReset(currentClientIp(), qq);
             if (qq == null || !StringUtils.hasText(pass) || !StringUtils.hasText(vercode)) {
                 throw new RuntimeException("\u6240\u6709\u9879\u76ee\u4e0d\u80fd\u4e3a\u7a7a\uff0c\u8d26\u53f7\u5fc5\u987b\u4e3aQQ\u53f7");
             }
@@ -173,7 +263,8 @@ public class AuthSvc {
                 throw new RuntimeException("\u9a8c\u8bc1\u7801\u5df2\u8fc7\u671f\uff0c\u8bf7\u91cd\u65b0\u53d1\u9001");
             }
 
-            if (userDao.updatePasswordByUser(qq, pass) <= 0) {
+            String hashedPass = passwordCodec.hash(pass);
+            if (userDao.updatePasswordByUser(qq, hashedPass) <= 0) {
                 throw new RuntimeException("\u5bc6\u7801\u91cd\u7f6e\u5931\u8d25");
             }
 
@@ -202,8 +293,12 @@ public class AuthSvc {
             String yqm = trim(request == null ? null : request.getYqm());
             String vercode = trim(request == null ? null : request.getVercode());
             String qq = normalizeQqUser(request == null ? null : request.getUser());
+            boolean needRegisterVercode = isRegisterVercodeEnabled();
 
-            if (!StringUtils.hasText(name) || !StringUtils.hasText(pass) || !StringUtils.hasText(yqm) || !StringUtils.hasText(vercode) || qq == null) {
+            if (!StringUtils.hasText(name) || !StringUtils.hasText(pass) || !StringUtils.hasText(yqm) || qq == null) {
+                throw new RuntimeException("\u6240\u6709\u9879\u76ee\u4e0d\u80fd\u4e3a\u7a7a\uff0c\u8d26\u53f7\u5fc5\u987b\u4e3aQQ\u53f7");
+            }
+            if (needRegisterVercode && !StringUtils.hasText(vercode)) {
                 throw new RuntimeException("\u6240\u6709\u9879\u76ee\u4e0d\u80fd\u4e3a\u7a7a\uff0c\u8d26\u53f7\u5fc5\u987b\u4e3aQQ\u53f7");
             }
             if (pass.length() < PASSWORD_MIN_LENGTH) {
@@ -217,22 +312,24 @@ public class AuthSvc {
             }
 
             String email = qq + "@qq.com";
-            Map<String, Object> codeRow = userDao.findLatestEmailCode(email, REGISTER_CODE_TYPE);
-            if (codeRow == null) {
-                throw new RuntimeException("\u8bf7\u5148\u83b7\u53d6\u9a8c\u8bc1\u7801");
-            }
+            if (needRegisterVercode) {
+                Map<String, Object> codeRow = userDao.findLatestEmailCode(email, REGISTER_CODE_TYPE);
+                if (codeRow == null) {
+                    throw new RuntimeException("\u8bf7\u5148\u83b7\u53d6\u9a8c\u8bc1\u7801");
+                }
 
-            String savedCode = trim(text(codeRow.get("f_c")));
-            if (!StringUtils.hasText(savedCode) || !savedCode.equalsIgnoreCase(vercode)) {
-                throw new RuntimeException("\u9a8c\u8bc1\u7801\u9519\u8bef");
-            }
-            if (!isWithinSeconds(codeRow.get("addtime"), CODE_EXPIRE_SECONDS)) {
-                throw new RuntimeException("\u9a8c\u8bc1\u7801\u5df2\u8fc7\u671f\uff0c\u8bf7\u91cd\u65b0\u53d1\u9001");
-            }
+                String savedCode = trim(text(codeRow.get("f_c")));
+                if (!StringUtils.hasText(savedCode) || !savedCode.equalsIgnoreCase(vercode)) {
+                    throw new RuntimeException("\u9a8c\u8bc1\u7801\u9519\u8bef");
+                }
+                if (!isWithinSeconds(codeRow.get("addtime"), CODE_EXPIRE_SECONDS)) {
+                    throw new RuntimeException("\u9a8c\u8bc1\u7801\u5df2\u8fc7\u671f\uff0c\u8bf7\u91cd\u65b0\u53d1\u9001");
+                }
 
-            Long eid = toLong(codeRow.get("eid"), null);
-            if (eid != null && eid > 0) {
-                userDao.markEmailCodeUsed(eid);
+                Long eid = toLong(codeRow.get("eid"), null);
+                if (eid != null && eid > 0) {
+                    userDao.markEmailCodeUsed(eid);
+                }
             }
 
             Map<String, Object> inviter = userDao.findByInviteCode(yqm);
@@ -247,13 +344,17 @@ public class AuthSvc {
 
             String clientIp = wangkeLogSvc.resolveClientIp(currentRequest());
             String dayStart = LocalDate.now().atStartOfDay().format(DATE_TIME_FMT);
-            long ipCount = userDao.countLogByTypeAndIpSince(INVITE_REGISTER_LOG_TYPE, clientIp, dayStart);
-            if (ipCount >= 1) {
-                throw new RuntimeException("\u540c\u4e00\u4e2aIP\u540c\u4e00\u5929\u6700\u591a\u53ea\u80fd\u6ce8\u518c1\u6b21");
+            int registerIpDayLimit = getRegisterIpDayLimit();
+            if (registerIpDayLimit > 0) {
+                long ipCount = userDao.countLogByTypeAndIpSince(INVITE_REGISTER_LOG_TYPE, clientIp, dayStart);
+                if (ipCount >= registerIpDayLimit) {
+                    throw new RuntimeException("\u540c\u4e00\u4e2aIP\u540c\u4e00\u5929\u6700\u591a\u53ea\u80fd\u6ce8\u518c" + registerIpDayLimit + "\u6b21");
+                }
             }
 
             String newInviteCode = generateUniqueInviteCode(5);
-            Integer newUid = userDao.insertRegisterUser(inviterUid, qq, pass, name, inviterRate, newInviteCode, email, nowText());
+            String hashedPass = passwordCodec.hash(pass);
+            Integer newUid = userDao.insertRegisterUser(inviterUid, qq, hashedPass, name, inviterRate, newInviteCode, email, nowText());
             if (newUid == null || newUid <= 0) {
                 throw new RuntimeException("\u6ce8\u518c\u5931\u8d25\uff08\u6570\u636e\u5e93\u5199\u5165\u5931\u8d25\uff09");
             }
@@ -388,6 +489,64 @@ public class AuthSvc {
         }
     }
 
+    private boolean isRegisterVercodeEnabled() {
+        return configEnabled("register_need_vercode", true);
+    }
+
+    private boolean isLoginDigitVerifyEnabled() {
+        return configEnabled("login_digit_verify_enabled", false);
+    }
+
+    private void verifyLoginCaptcha(String captchaId, String inputCode) {
+        if (!StringUtils.hasText(captchaId)) {
+            throw new RuntimeException("\u9a8c\u8bc1\u7801\u5df2\u5931\u6548\uff0c\u8bf7\u5237\u65b0\u540e\u91cd\u8bd5");
+        }
+        LoginCaptchaTicket ticket = loginCaptchaStore.remove(captchaId);
+        if (ticket == null || ticket.expireAt == null || LocalDateTime.now().isAfter(ticket.expireAt)) {
+            throw new RuntimeException("\u9a8c\u8bc1\u7801\u5df2\u8fc7\u671f\uff0c\u8bf7\u5237\u65b0\u540e\u91cd\u8bd5");
+        }
+
+        String expected = trim(ticket.code);
+        String actual = trim(inputCode);
+        if (!StringUtils.hasText(expected) || !StringUtils.hasText(actual) || !expected.equalsIgnoreCase(actual)) {
+            throw new RuntimeException("\u9a8c\u8bc1\u7801\u9519\u8bef");
+        }
+    }
+
+    private void cleanupExpiredLoginCaptcha() {
+        LocalDateTime now = LocalDateTime.now();
+        loginCaptchaStore.entrySet().removeIf(entry -> {
+            LoginCaptchaTicket ticket = entry.getValue();
+            return ticket == null || ticket.expireAt == null || now.isAfter(ticket.expireAt);
+        });
+    }
+
+    private int getRegisterIpDayLimit() {
+        int value = configInt("register_ip_day_limit", 1);
+        return Math.max(value, 0);
+    }
+
+    private boolean configEnabled(String key, boolean defaultValue) {
+        String value = trim(userDao.findConfigValue(key));
+        if (!StringUtils.hasText(value)) {
+            return defaultValue;
+        }
+        String normalized = value.trim().toLowerCase(Locale.ROOT);
+        return "1".equals(normalized) || "true".equals(normalized) || "on".equals(normalized) || "yes".equals(normalized);
+    }
+
+    private int configInt(String key, int defaultValue) {
+        String value = trim(userDao.findConfigValue(key));
+        if (!StringUtils.hasText(value)) {
+            return defaultValue;
+        }
+        try {
+            return Integer.parseInt(value);
+        } catch (Exception ignored) {
+            return defaultValue;
+        }
+    }
+
     private String buildCodeHtml(String title, String code) {
         return """
                 <div style="font-family: Arial, sans-serif;line-height:1.8;color:#333;">
@@ -397,6 +556,100 @@ public class AuthSvc {
                   <p>\u9a8c\u8bc1\u78015\u5206\u949f\u5185\u6709\u6548\uff0c\u8bf7\u52ff\u6cc4\u9732\u7ed9\u4ed6\u4eba\u3002</p>
                 </div>
                 """.formatted(title, code);
+    }
+
+    private String buildCaptchaImageDataUri(String code) {
+        String text = StringUtils.hasText(code) ? code.toUpperCase(Locale.ROOT) : "----";
+        int width = 120;
+        int height = 40;
+        String lineColor = "hsl(%d 45%% 45%%)".formatted(randomInt(0, 359));
+
+        StringBuilder dots = new StringBuilder();
+        for (int i = 0; i < 18; i++) {
+            int x = randomInt(4, width - 4);
+            int y = randomInt(4, height - 4);
+            int r = randomInt(1, 2);
+            String opacity = String.format(Locale.ROOT, "%.2f", secureRandom.nextDouble() * 0.35 + 0.2);
+            dots.append("<circle cx=\"")
+                    .append(x)
+                    .append("\" cy=\"")
+                    .append(y)
+                    .append("\" r=\"")
+                    .append(r)
+                    .append("\" fill=\"")
+                    .append(lineColor)
+                    .append("\" fill-opacity=\"")
+                    .append(opacity)
+                    .append("\" />");
+        }
+
+        StringBuilder lines = new StringBuilder();
+        for (int i = 0; i < 3; i++) {
+            int y1 = randomInt(8, height - 8);
+            int y2 = randomInt(8, height - 8);
+            lines.append("<line x1=\"6\" y1=\"")
+                    .append(y1)
+                    .append("\" x2=\"")
+                    .append(width - 6)
+                    .append("\" y2=\"")
+                    .append(y2)
+                    .append("\" stroke=\"")
+                    .append(lineColor)
+                    .append("\" stroke-width=\"1.2\" stroke-opacity=\"0.55\" />");
+        }
+
+        StringBuilder chars = new StringBuilder();
+        for (int i = 0; i < text.length(); i++) {
+            String ch = svgEscape(String.valueOf(text.charAt(i)));
+            int x = 18 + i * 24 + randomInt(-2, 2);
+            int y = 28 + randomInt(-2, 3);
+            int rotate = randomInt(-16, 16);
+            String color = "hsl(%d 55%% 28%%)".formatted(randomInt(0, 359));
+            chars.append("<text x=\"")
+                    .append(x)
+                    .append("\" y=\"")
+                    .append(y)
+                    .append("\" fill=\"")
+                    .append(color)
+                    .append("\" font-size=\"22\" font-family=\"Consolas, Monaco, monospace\" font-weight=\"700\" transform=\"rotate(")
+                    .append(rotate)
+                    .append(",")
+                    .append(x)
+                    .append(",")
+                    .append(y)
+                    .append(")\">")
+                    .append(ch)
+                    .append("</text>");
+        }
+
+        String svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%d\" height=\"%d\" viewBox=\"0 0 %d %d\">"
+                .formatted(width, height, width, height)
+                + "<rect x=\"0\" y=\"0\" width=\"%d\" height=\"%d\" rx=\"6\" ry=\"6\" fill=\"#f7f8fa\" />".formatted(width, height)
+                + dots
+                + lines
+                + chars
+                + "</svg>";
+        String base64 = Base64.getEncoder().encodeToString(svg.getBytes(StandardCharsets.UTF_8));
+        return "data:image/svg+xml;base64," + base64;
+    }
+
+    private int randomInt(int min, int max) {
+        if (max <= min) {
+            return min;
+        }
+        return secureRandom.nextInt(max - min + 1) + min;
+    }
+
+    private String svgEscape(String value) {
+        if (!StringUtils.hasText(value)) {
+            return "";
+        }
+        return value
+                .replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\"", "&quot;")
+                .replace("'", "&#39;");
     }
 
     private boolean cooldownOk(Object raw) {
@@ -504,6 +757,10 @@ public class AuthSvc {
         return null;
     }
 
+    private String currentClientIp() {
+        return wangkeLogSvc.resolveClientIp(currentRequest());
+    }
+
     private Integer toInt(Object value, Integer defaultValue) {
         if (value == null) {
             return defaultValue;
@@ -564,6 +821,17 @@ public class AuthSvc {
         return clean.length() > 260 ? clean.substring(0, 260) : clean;
     }
 
+    private String extractBearerToken(String authorization) {
+        String raw = trim(authorization);
+        if (!StringUtils.hasText(raw)) {
+            return null;
+        }
+        if (raw.toLowerCase(Locale.ROOT).startsWith("bearer ")) {
+            return trim(raw.substring(7));
+        }
+        return raw;
+    }
+
     private static final class MailSendResult {
         private final boolean ok;
         private final String fromEmail;
@@ -581,6 +849,16 @@ public class AuthSvc {
 
         private static MailSendResult fail(String message) {
             return new MailSendResult(false, "", message);
+        }
+    }
+
+    private static final class LoginCaptchaTicket {
+        private final String code;
+        private final LocalDateTime expireAt;
+
+        private LoginCaptchaTicket(String code, LocalDateTime expireAt) {
+            this.code = code;
+            this.expireAt = expireAt;
         }
     }
 }

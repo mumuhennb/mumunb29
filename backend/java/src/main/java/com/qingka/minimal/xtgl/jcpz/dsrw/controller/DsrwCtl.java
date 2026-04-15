@@ -153,6 +153,15 @@ public class DsrwCtl {
     }
   }
 
+  @PostMapping("/rz/cleanup")
+  public Resp<Map<String, Object>> runLogCleanup(HttpServletRequest request) {
+    try {
+      return Resp.success(dsrwSvc.runLogCleanup(uid(request)));
+    } catch (RuntimeException ex) {
+      return fail(ex);
+    }
+  }
+
   @GetMapping("/dlzt")
   public Resp<Map<String, Object>> getDlzt(HttpServletRequest request) {
     try {
@@ -185,10 +194,12 @@ public class DsrwCtl {
     @PathVariable Long rzid,
     @RequestParam(required = false) String mxzt,
     @RequestParam(required = false) Integer showChanged,
+    @RequestParam(required = false) Integer page,
+    @RequestParam(required = false) Integer size,
     HttpServletRequest request
   ) {
     try {
-      return Resp.success(dsrwSvc.getRwRzmx(uid(request), rzid, mxzt, showChanged));
+      return Resp.success(dsrwSvc.getRwRzmx(uid(request), rzid, mxzt, showChanged, page, size));
     } catch (RuntimeException ex) {
       return fail(ex);
     }

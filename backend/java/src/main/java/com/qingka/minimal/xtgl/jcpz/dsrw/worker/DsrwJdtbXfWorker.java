@@ -7,7 +7,6 @@ import com.qingka.minimal.xtgl.jcpz.dsrw.support.redis.DsrwRedisConstants;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -62,47 +61,57 @@ public class DsrwJdtbXfWorker {
       return false;
     }
     drainDelayQueue();
-
-    String oidStr;
-    try {
-      oidStr = redisTemplate.opsForList().rightPop(DsrwRedisConstants.JDTB_DUILIE_KEY);
-    } catch (Exception ex) {
-      logRedisUnavailable("rightPop(jdtb)", ex);
+    int batchSize = resolveConsumeBatchSize();
+    List<String> oidList = dsrwYwService.popQueueBatch(DsrwRedisConstants.JDTB_DUILIE_KEY, batchSize);
+    if (oidList.isEmpty()) {
       return false;
     }
-    if (oidStr == null || oidStr.isBlank()) {
-      return false;
+    boolean processed = false;
+    for (String oidStr : oidList) {
+      if (oidStr == null || oidStr.isBlank()) {
+        continue;
+      }
+      processed = processOne(triggerType, oidStr) || processed;
     }
+    return processed;
+  }
 
-    long rzid = dsrwYwService.createRz(RWBM, RWMC, RWLX, triggerType);
+  private boolean processOne(String triggerType, String oidStr) {
     long ts0 = System.currentTimeMillis();
+    long rzid = 0L;
     Integer oid = toIntOrNull(oidStr);
     if (oid == null || oid <= 0) {
-      dsrwYwService.addRzmx(rzid, RWBM, null, "failed", "sync", "无效订单ID：" + oidStr, null);
-      dsrwYwService.finishRz(rzid, "failed", 1, 0, 1, System.currentTimeMillis() - ts0, "无效订单ID");
+      rzid = dsrwYwService.createRz(RWBM, RWMC, RWLX, triggerType);
+      dsrwYwService.addRzmx(rzid, RWBM, null, "failed", "sync", "Invalid order id: " + oidStr, null);
+      dsrwYwService.finishRz(rzid, "failed", 1, 0, 1, System.currentTimeMillis() - ts0, "Invalid order id");
       return true;
     }
-
+    if (!dsrwYwService.isOrderHuoyuanSyncEnabled(oid)) {
+      clearRetryState(oidStr);
+      // 无同步权限的订单直接跳过，不写明细日志，避免高频噪音。
+      return true;
+    }
     try {
       redisTemplate.opsForSet().remove(DsrwRedisConstants.JDTB_QUCHONG_KEY, oidStr);
       Map<String, Object> before = loadOrderSnapshot(oid);
-
       Map<String, Object> ret = ddlbService.syncOrder(1, oid);
       int code = toInt(ret == null ? null : ret.get("code"), -1);
-      String msg = safeMsg(ret, "同步失败");
-
+      String msg = safeMsg(ret, "Sync failed");
       Map<String, Object> after = loadOrderSnapshot(oid);
       Map<String, Object> changePayload = DsrwOrderChangeHelper.buildChangePayload(before, after);
       String xqjson = DsrwOrderChangeHelper.toJson(changePayload);
+      int showFlag = DsrwOrderChangeHelper.normalizeShowFlag(changePayload.get("showFlag"), null);
       String detailMsg = msg;
-
       if (code == 1) {
         clearRetryState(oidStr);
-        dsrwYwService.addRzmx(rzid, RWBM, oid, "success", "sync", detailMsg, xqjson);
-        dsrwYwService.finishRz(rzid, "success", 1, 1, 0, System.currentTimeMillis() - ts0, detailMsg);
+        if (showFlag == 1) {
+          rzid = dsrwYwService.createRz(RWBM, RWMC, RWLX, triggerType);
+          dsrwYwService.addRzmx(rzid, RWBM, oid, "success", "sync", detailMsg, xqjson);
+          dsrwYwService.finishRz(rzid, "success", 1, 1, 0, System.currentTimeMillis() - ts0, detailMsg);
+        }
         return true;
       }
-
+      rzid = dsrwYwService.createRz(RWBM, RWMC, RWLX, triggerType);
       if (isRetryableMessage(msg)) {
         requeueWithBackoff(
           oidStr,
@@ -117,36 +126,31 @@ public class DsrwJdtbXfWorker {
       }
       return true;
     } catch (Exception e) {
-      log.error("督赛事务 同步进度 消费者执行异常，oid={}", oid, e);
+      log.error("Task jdtb consumer failed, oid={}", oid, e);
       requeueWithBackoff(oidStr, DsrwRedisConstants.BASE_DELAY_ERROR);
       Map<String, Object> after = loadOrderSnapshot(oid);
       Map<String, Object> changePayload = DsrwOrderChangeHelper.buildChangePayload(null, after);
       String xqjson = DsrwOrderChangeHelper.toJson(changePayload);
-      String err = "处理异常：" + e.getMessage();
+      String err = "Process error: " + e.getMessage();
+      rzid = dsrwYwService.createRz(RWBM, RWMC, RWLX, triggerType);
       dsrwYwService.addRzmx(rzid, RWBM, oid, "failed", "retry", err, xqjson);
       dsrwYwService.finishRz(rzid, "partial", 1, 0, 1, System.currentTimeMillis() - ts0, err);
       return true;
     }
   }
 
+  private int resolveConsumeBatchSize() {
+    int configured = dsrwYwService.getPlsl(RWBM, DsrwRedisConstants.CONSUMER_BATCH_DEFAULT);
+    int capped = Math.min(configured, DsrwRedisConstants.CONSUMER_BATCH_MAX);
+    return Math.max(DsrwRedisConstants.CONSUMER_BATCH_MIN, capped);
+  }
   private void drainDelayQueue() {
-    try {
-      long now = System.currentTimeMillis() / 1000;
-      Set<String> due = redisTemplate
-        .opsForZSet()
-        .rangeByScore(DsrwRedisConstants.JDTB_YANCHI_KEY, 0, now, 0, DsrwRedisConstants.DUE_BATCH);
-      if (due == null || due.isEmpty()) {
-        return;
-      }
-
-      for (String oid : due) {
-        redisTemplate.opsForZSet().remove(DsrwRedisConstants.JDTB_YANCHI_KEY, oid);
-        redisTemplate.opsForList().leftPush(DsrwRedisConstants.JDTB_DUILIE_KEY, oid);
-        redisTemplate.opsForSet().add(DsrwRedisConstants.JDTB_QUCHONG_KEY, oid);
-      }
-    } catch (Exception ex) {
-      logRedisUnavailable("drainDelayQueue(jdtb)", ex);
-    }
+    dsrwYwService.drainDueDelayQueue(
+      DsrwRedisConstants.JDTB_YANCHI_KEY,
+      DsrwRedisConstants.JDTB_DUILIE_KEY,
+      DsrwRedisConstants.JDTB_QUCHONG_KEY,
+      DsrwRedisConstants.DUE_BATCH
+    );
   }
 
   private void requeueWithBackoff(String oidStr, int baseDelay) {

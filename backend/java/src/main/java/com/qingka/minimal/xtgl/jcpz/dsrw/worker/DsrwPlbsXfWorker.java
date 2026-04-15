@@ -3,9 +3,9 @@ package com.qingka.minimal.xtgl.jcpz.dsrw.worker;
 import com.qingka.minimal.ddlb.service.DdlbService;
 import com.qingka.minimal.xtgl.jcpz.dsrw.service.DsrwYwService;
 import com.qingka.minimal.xtgl.jcpz.dsrw.support.redis.DsrwRedisConstants;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -57,39 +57,48 @@ public class DsrwPlbsXfWorker {
       return false;
     }
     drainDelayQueue();
-
-    String oidStr;
-    try {
-      oidStr = redisTemplate.opsForList().rightPop(DsrwRedisConstants.PLBS_DUILIE_KEY);
-    } catch (Exception ex) {
-      logRedisUnavailable("rightPop(plbs)", ex);
+    int batchSize = resolveConsumeBatchSize();
+    List<String> oidList = dsrwYwService.popQueueBatch(DsrwRedisConstants.PLBS_DUILIE_KEY, batchSize);
+    if (oidList.isEmpty()) {
       return false;
     }
-    if (oidStr == null || oidStr.isBlank()) {
-      return false;
+    boolean processed = false;
+    for (String oidStr : oidList) {
+      if (oidStr == null || oidStr.isBlank()) {
+        continue;
+      }
+      processed = processOne(triggerType, oidStr) || processed;
     }
+    return processed;
+  }
 
+  private boolean processOne(String triggerType, String oidStr) {
     long rzid = dsrwYwService.createRz(RWBM, RWMC, RWLX, triggerType);
     long ts0 = System.currentTimeMillis();
     Integer oid = toIntOrNull(oidStr);
     if (oid == null || oid <= 0) {
-      dsrwYwService.addRzmx(rzid, RWBM, null, "failed", "repair", "无效订单ID：" + oidStr, null);
-      dsrwYwService.finishRz(rzid, "failed", 1, 0, 1, System.currentTimeMillis() - ts0, "无效订单ID");
+      dsrwYwService.addRzmx(rzid, RWBM, null, "failed", "repair", "Invalid order id: " + oidStr, null);
+      dsrwYwService.finishRz(rzid, "failed", 1, 0, 1, System.currentTimeMillis() - ts0, "Invalid order id");
       return true;
     }
-
+    if (!dsrwYwService.isOrderHuoyuanSyncEnabled(oid)) {
+      clearRetryState(oidStr);
+      String skipMsg = "Order sync disabled for this huoyuan, skipped";
+      dsrwYwService.addRzmx(rzid, RWBM, oid, "skipped", "repair", skipMsg, null);
+      dsrwYwService.finishRz(rzid, "skipped", 1, 0, 0, System.currentTimeMillis() - ts0, skipMsg);
+      return true;
+    }
     try {
       redisTemplate.opsForSet().remove(DsrwRedisConstants.PLBS_QUCHONG_KEY, oidStr);
       Map<String, Object> ret = ddlbService.resubmitOrder(1, oid);
       int code = toInt(ret == null ? null : ret.get("code"), -1);
-      String msg = safeMsg(ret, "补刷失败");
+      String msg = safeMsg(ret, "Resubmit failed");
       if (code == 1) {
         clearRetryState(oidStr);
         dsrwYwService.addRzmx(rzid, RWBM, oid, "success", "repair", msg, null);
         dsrwYwService.finishRz(rzid, "success", 1, 1, 0, System.currentTimeMillis() - ts0, msg);
         return true;
       }
-
       if (isRetryableMessage(msg)) {
         requeueWithBackoff(
           oidStr,
@@ -104,33 +113,27 @@ public class DsrwPlbsXfWorker {
       }
       return true;
     } catch (Exception e) {
-      log.error("督赛事务 批量补刷 消费者执行异常，oid={}", oid, e);
+      log.error("Task plbs consumer failed, oid={}", oid, e);
       requeueWithBackoff(oidStr, DsrwRedisConstants.BASE_DELAY_ERROR);
-      String err = "处理异常：" + e.getMessage();
+      String err = "Process error: " + e.getMessage();
       dsrwYwService.addRzmx(rzid, RWBM, oid, "failed", "retry", err, null);
       dsrwYwService.finishRz(rzid, "partial", 1, 0, 1, System.currentTimeMillis() - ts0, err);
       return true;
     }
   }
 
+  private int resolveConsumeBatchSize() {
+    int configured = dsrwYwService.getPlsl(CFG_RWBM, DsrwRedisConstants.CONSUMER_BATCH_DEFAULT);
+    int capped = Math.min(configured, DsrwRedisConstants.CONSUMER_BATCH_MAX);
+    return Math.max(DsrwRedisConstants.CONSUMER_BATCH_MIN, capped);
+  }
   private void drainDelayQueue() {
-    try {
-      long now = System.currentTimeMillis() / 1000;
-      Set<String> due = redisTemplate
-        .opsForZSet()
-        .rangeByScore(DsrwRedisConstants.PLBS_YANCHI_KEY, 0, now, 0, DsrwRedisConstants.DUE_BATCH);
-      if (due == null || due.isEmpty()) {
-        return;
-      }
-
-      for (String oid : due) {
-        redisTemplate.opsForZSet().remove(DsrwRedisConstants.PLBS_YANCHI_KEY, oid);
-        redisTemplate.opsForList().leftPush(DsrwRedisConstants.PLBS_DUILIE_KEY, oid);
-        redisTemplate.opsForSet().add(DsrwRedisConstants.PLBS_QUCHONG_KEY, oid);
-      }
-    } catch (Exception ex) {
-      logRedisUnavailable("drainDelayQueue(plbs)", ex);
-    }
+    dsrwYwService.drainDueDelayQueue(
+      DsrwRedisConstants.PLBS_YANCHI_KEY,
+      DsrwRedisConstants.PLBS_DUILIE_KEY,
+      DsrwRedisConstants.PLBS_QUCHONG_KEY,
+      DsrwRedisConstants.DUE_BATCH
+    );
   }
 
   private void requeueWithBackoff(String oidStr, int baseDelay) {

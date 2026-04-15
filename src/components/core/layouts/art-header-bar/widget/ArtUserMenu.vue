@@ -131,6 +131,7 @@
   import { ElMessage, ElMessageBox } from 'element-plus'
   import { useUserStore } from '@/store/modules/user'
   import { useCfpzStore } from '@/store/modules/cfpz'
+  import { fetchLogout } from '@/api/auth'
   import { migrateGrzyParent, updateGrzyPassword } from '@/api/grzx/grzyapi'
   import { mittBus } from '@/utils/sys'
   import defaultAvatar from '@imgs/user/avatar.webp'
@@ -261,6 +262,7 @@
         cancelButtonText: t('common.cancel'),
         customClass: 'login-out-dialog'
       }).then(() => {
+        fetchLogout({ showErrorMessage: false }).catch(() => undefined)
         userStore.logOut()
       })
     }, 200)

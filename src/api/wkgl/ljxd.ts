@@ -21,6 +21,7 @@ export interface LjxdClassItem {
   sort?: number
   cid: number
   name: string
+  orderCount?: number
   noun?: string
   price?: number | string
   content?: string
@@ -42,6 +43,17 @@ export interface LjxdClassItem {
   anquanmoshikg?: number
   zhsrzkg?: number
   favorite?: number
+}
+
+export interface LjxdClassListParams {
+  id?: string | number
+  keyword?: string
+  page?: number
+  size?: number
+}
+
+export interface LjxdCommonClassListParams {
+  limit?: number
 }
 
 export interface LjxdFenleiItem {
@@ -169,8 +181,24 @@ async function ljxdPost<T>(url: string, data?: unknown): Promise<LjxdApiResult<T
   }
 }
 
-export function fetchLjxdClassList(id?: string | number) {
-  const payload = id === undefined || id === null || id === '' ? {} : { id: String(id) }
+export function fetchLjxdClassList(params?: string | number | LjxdClassListParams) {
+  const payload: Record<string, string | number> = {}
+  if (typeof params === 'string' || typeof params === 'number') {
+    if (String(params) !== '') payload.id = String(params)
+  } else if (params && typeof params === 'object') {
+    if (params.id !== undefined && params.id !== null && String(params.id) !== '') {
+      payload.id = String(params.id)
+    }
+    if (typeof params.keyword === 'string' && params.keyword.trim()) {
+      payload.keyword = params.keyword.trim()
+    }
+    if (typeof params.page === 'number' && Number.isFinite(params.page) && params.page > 0) {
+      payload.page = Math.trunc(params.page)
+    }
+    if (typeof params.size === 'number' && Number.isFinite(params.size) && params.size > 0) {
+      payload.size = Math.trunc(params.size)
+    }
+  }
   return ljxdPost<LjxdClassItem[]>(`${LJXD_API_BASE}/getclassfl`, payload)
 }
 
@@ -180,6 +208,14 @@ export function fetchLjxdFenleiList() {
 
 export function fetchLjxdClassListForBatch() {
   return ljxdPost<LjxdClassItem[]>(`${LJXD_API_BASE}/getclass_pl`, {})
+}
+
+export function fetchLjxdCommonClassList(params?: LjxdCommonClassListParams) {
+  const payload: Record<string, number> = {}
+  if (params && typeof params.limit === 'number' && Number.isFinite(params.limit) && params.limit > 0) {
+    payload.limit = Math.trunc(params.limit)
+  }
+  return ljxdPost<LjxdClassItem[]>(`${LJXD_API_BASE}/getclass_common`, payload)
 }
 
 export function fetchLjxdFavoriteCidList() {

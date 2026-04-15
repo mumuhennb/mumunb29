@@ -19,9 +19,12 @@ public class MenuSvc {
         this.objectMapper = objectMapper;
     }
 
-    public List<Map<String, Object>> buildMenus(List<Integer> roleIds) {
+    public List<Map<String, Object>> buildMenus(Integer uid, List<Integer> roleIds, List<String> roleKeys) {
         List<Map<String, Object>> allMenus = menuDao.listEnabledMenus();
-        Set<Integer> visibleIds = menuDao.listVisibleMenuIds(roleIds);
+        boolean superAdmin = hasSuperRole(roleKeys);
+        Set<Integer> visibleIds = superAdmin
+                ? allMenus.stream().map(row -> toInt(row.get("id"))).collect(Collectors.toSet())
+                : menuDao.listVisibleMenuIds(roleIds);
         List<Map<String, Object>> buttonGrantRows = menuDao.listButtonGrants(roleIds);
 
         Map<Integer, Set<String>> buttonMap = new HashMap<>();
@@ -55,8 +58,35 @@ public class MenuSvc {
                 .collect(Collectors.toList());
 
         List<Map<String, Object>> tree = toTree(filtered, buttonMap);
+        if (superAdmin) {
+            ensureUpdateCenterMenu(tree);
+        }
         ensureUniqueNames(tree, new HashSet<>());
         return tree;
+    }
+
+    public List<Map<String, Object>> buildMenus(List<Integer> roleIds) {
+        return buildMenus(null, roleIds, null);
+    }
+
+    private boolean hasSuperRole(List<String> roleKeys) {
+        if (roleKeys == null || roleKeys.isEmpty()) {
+            return false;
+        }
+        for (String roleKey : roleKeys) {
+            String normalized = normalizeRoleKey(roleKey);
+            if ("R_SUPER".equals(normalized) || "SUPER".equals(normalized)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String normalizeRoleKey(String roleKey) {
+        if (!StringUtils.hasText(roleKey)) {
+            return "";
+        }
+        return roleKey.trim().toUpperCase(Locale.ROOT);
     }
 
     private List<Map<String, Object>> toTree(List<Map<String, Object>> menus, Map<Integer, Set<String>> buttonMap) {
@@ -172,5 +202,96 @@ public class MenuSvc {
     private String toStringValue(Object value) {
         return value == null ? "" : String.valueOf(value);
     }
+
+    @SuppressWarnings("unchecked")
+    private void ensureUpdateCenterMenu(List<Map<String, Object>> roots) {
+        if (containsUpdateCenter(roots)) {
+            return;
+        }
+
+        Map<String, Object> xtgl = findByAnyPath(roots, "/xtgl", "xtgl");
+        if (xtgl == null) {
+            xtgl = new LinkedHashMap<>();
+            xtgl.put("id", -9001);
+            xtgl.put("name", "Xtgl");
+            xtgl.put("path", "/xtgl");
+            xtgl.put("component", "/index/index");
+            xtgl.put("meta", new LinkedHashMap<>(Map.of("title", "System Management", "icon", "ri:settings-3-line")));
+            xtgl.put("children", new ArrayList<Map<String, Object>>());
+            roots.add(xtgl);
+        }
+
+        List<Map<String, Object>> xtglChildren = (List<Map<String, Object>>) xtgl.computeIfAbsent("children", k -> new ArrayList<>());
+        Map<String, Object> xtxx = findByAnyPath(xtglChildren, "/xtgl/xtxx", "xtxx");
+        if (xtxx == null) {
+            xtxx = new LinkedHashMap<>();
+            xtxx.put("id", -9002);
+            xtxx.put("name", "Xtxx");
+            xtxx.put("path", "xtxx");
+            xtxx.put("component", "/index/index");
+            xtxx.put("meta", new LinkedHashMap<>(Map.of("title", "System Info", "icon", "ri:server-line")));
+            xtxx.put("children", new ArrayList<Map<String, Object>>());
+            xtglChildren.add(xtxx);
+        }
+
+        List<Map<String, Object>> xtxxChildren = (List<Map<String, Object>>) xtxx.computeIfAbsent("children", k -> new ArrayList<>());
+        if (findByComponent(xtxxChildren, "/xtgl/xtxx/update-center/index") != null) {
+            return;
+        }
+        Map<String, Object> update = new LinkedHashMap<>();
+        update.put("id", -9003);
+        update.put("name", "UpdateCenter");
+        update.put("path", "update-center");
+        update.put("component", "/xtgl/xtxx/update-center/index");
+        update.put("meta", new LinkedHashMap<>(Map.of("title", "Update Center", "icon", "ri:refresh-line", "showTextBadge", "NEW")));
+        xtxxChildren.add(update);
+    }
+
+    @SuppressWarnings("unchecked")
+    private boolean containsUpdateCenter(List<Map<String, Object>> nodes) {
+        if (nodes == null || nodes.isEmpty()) {
+            return false;
+        }
+        for (Map<String, Object> node : nodes) {
+            String currentPath = toStringValue(node.get("path"));
+            String component = toStringValue(node.get("component"));
+            if ("/xtgl/xtxx/update-center".equals(currentPath)
+                    || "update-center".equals(currentPath)
+                    || "/xtgl/xtxx/update-center/index".equals(component)) {
+                return true;
+            }
+            Object childrenObj = node.get("children");
+            if (childrenObj instanceof List<?> children && containsUpdateCenter((List<Map<String, Object>>) children)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private Map<String, Object> findByAnyPath(List<Map<String, Object>> nodes, String... paths) {
+        if (nodes == null || nodes.isEmpty()) {
+            return null;
+        }
+        Set<String> target = new HashSet<>(Arrays.asList(paths));
+        for (Map<String, Object> node : nodes) {
+            if (target.contains(toStringValue(node.get("path")))) {
+                return node;
+            }
+        }
+        return null;
+    }
+
+    private Map<String, Object> findByComponent(List<Map<String, Object>> nodes, String component) {
+        if (nodes == null || nodes.isEmpty()) {
+            return null;
+        }
+        for (Map<String, Object> node : nodes) {
+            if (component.equals(toStringValue(node.get("component")))) {
+                return node;
+            }
+        }
+        return null;
+    }
 }
+
 

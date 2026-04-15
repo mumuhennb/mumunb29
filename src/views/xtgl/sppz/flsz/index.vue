@@ -27,8 +27,14 @@
         </ElFormItem>
         <ElFormItem>
           <ElSpace wrap>
-            <ElButton type="primary" @click="handleSearch">查询</ElButton>
-            <ElButton @click="handleReset">重置</ElButton>
+            <ElButton type="primary" @click="handleSearch">
+              <ArtSvgIcon icon="ri:search-line" class="mr-1" />
+              查询
+            </ElButton>
+            <ElButton @click="handleReset">
+              <ArtSvgIcon icon="ri:restart-line" class="mr-1" />
+              重置
+            </ElButton>
           </ElSpace>
         </ElFormItem>
       </ElForm>
@@ -46,18 +52,23 @@
         v-model:columns="columnChecks"
         v-model:showSearchBar="showSearchBar"
         :loading="loading"
-        layout="refresh,size,fullscreen,columns,settings"
+        layout="search,refresh,size,fullscreen,columns,settings"
         fullClass="fenlei-table-card"
         @refresh="handleRefresh"
       >
         <template #left>
           <ElSpace wrap>
-            <ElButton type="primary" :icon="Plus" @click="openCreateDialog">新增分类</ElButton>
+            <ElButton type="primary" @click="openCreateDialog">
+              <ArtSvgIcon icon="ri:add-circle-line" class="mr-1" />
+              新增分类
+            </ElButton>
             <ElButton type="warning" :loading="hotLoading" @click="handleHotRecommend">
+              <ArtSvgIcon icon="ri:fire-line" class="mr-1" />
               热度推荐
             </ElButton>
             <ElDropdown @command="handleBatchCommand">
               <ElButton>
+                <ArtSvgIcon icon="ri:stack-line" class="mr-1" />
                 批量操作
                 <ElIcon class="el-icon--right"><ArrowDown /></ElIcon>
               </ElButton>
@@ -67,7 +78,7 @@
                   <ElDropdownItem command="unrecommend">取消推荐</ElDropdownItem>
                   <ElDropdownItem command="show">显示</ElDropdownItem>
                   <ElDropdownItem command="hide">隐藏</ElDropdownItem>
-                  <ElDropdownItem command="saveSort">保存排序/置顶</ElDropdownItem>
+                  <ElDropdownItem command="saveSort">保存排序</ElDropdownItem>
                   <ElDropdownItem command="delete" divided>批量删除</ElDropdownItem>
                 </ElDropdownMenu>
               </template>
@@ -110,22 +121,6 @@
             size="default"
             class="cell-number"
             @change="(value) => handleSortChange(row, value)"
-          />
-        </template>
-
-        <template #topSort="{ row }">
-          <ElInputNumber
-            :model-value="toSafeNumber(row.topSort)"
-            :controls="true"
-            :min="0"
-            :step="1"
-            :step-strictly="true"
-            :precision="0"
-            :value-on-clear="0"
-            size="default"
-            class="cell-number"
-            :disabled="row.tjxm !== 1"
-            @change="(value) => handleTopSortChange(row, value)"
           />
         </template>
 
@@ -305,7 +300,7 @@
 </template>
 
 <script setup lang="ts">
-  import { ArrowDown, Plus } from '@element-plus/icons-vue'
+  import { ArrowDown } from '@element-plus/icons-vue'
   import { ElMessage, ElMessageBox } from 'element-plus'
   import type { FormInstance, FormRules } from 'element-plus'
   import type { ColumnOption } from '@/types/component'
@@ -367,7 +362,7 @@
 
   const pagination = reactive({
     current: 1,
-    size: 15,
+    size: 10,
     total: 0
   })
 
@@ -385,14 +380,6 @@
     {
       prop: 'sort',
       label: '排序',
-      minWidth: 170,
-      useSlot: true,
-      align: 'center',
-      className: 'num-op-col'
-    },
-    {
-      prop: 'topSort',
-      label: '置顶',
       minWidth: 170,
       useSlot: true,
       align: 'center',
@@ -554,7 +541,7 @@
 
       pagination.total = pageData.total
       pagination.current = pageData.current
-      pagination.size = pageData.size
+      // Keep front-end selected page size to preserve table UX (default 10).
       selectedRows.value = []
     } catch (error: unknown) {
       ElMessage.error(resolveRequestErrorMessage(error, '分类列表加载失败，请稍后重试'))
@@ -601,20 +588,6 @@
     }
     const draft: FlszRow = { ...row, sort: next }
     await saveRow(draft, '排序已更新')
-  }
-
-  async function handleTopSortChange(row: FlszRow, value: number | undefined) {
-    if (row.tjxm !== 1) {
-      ElMessage.info('需先开启推荐，置顶才生效')
-      return
-    }
-    const next = Number(value)
-    if (!Number.isFinite(next)) {
-      ElMessage.warning('置顶必须是数字')
-      return
-    }
-    const draft: FlszRow = { ...row, topSort: next }
-    await saveRow(draft, '置顶已更新')
   }
 
   async function handleNameChange(row: FlszRow, value: string) {
@@ -780,8 +753,7 @@
       try {
         const payload = selectedRows.value.map((row) => ({
           id: row.id,
-          sort: toSafeNumber(row.sort),
-          topSort: toSafeNumber(row.topSort)
+          sort: toSafeNumber(row.sort)
         }))
         const result = await fetchFlszSort(payload)
         ElMessage.success(`已保存 ${Number(result.updated || 0)} 条排序`)

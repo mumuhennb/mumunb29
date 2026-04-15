@@ -137,7 +137,7 @@
   import { ArrowUpBold, ArrowDownBold } from '@element-plus/icons-vue'
   import { useWindowSize } from '@vueuse/core'
   import { useI18n } from 'vue-i18n'
-  import type { Component } from 'vue'
+  import { toRaw, type Component } from 'vue'
   import {
     ElCascader,
     ElCheckbox,
@@ -246,6 +246,25 @@
     searchButtonIcon?: Component
     /** 重置按钮图标 */
     resetButtonIcon?: Component
+    /** 搜索时是否清洗空值 */
+    sanitizeOnSearch?: boolean
+    /** 清洗规则 */
+    sanitizeOutput?: Partial<SanitizeOutputOptions>
+  }
+
+  interface SanitizeOutputOptions {
+    /** 移除空字符串 */
+    removeEmptyString: boolean
+    /** 移除空数组 */
+    removeEmptyArray: boolean
+    /** 移除空对象 */
+    removeEmptyObject: boolean
+    /** 移除空富文本（如 <p><br></p>） */
+    removeEmptyRichText: boolean
+    /** 保留数字 0 */
+    keepZero: boolean
+    /** 保留 false */
+    keepFalse: boolean
   }
 
   const props = withDefaults(defineProps<SearchBarProps>(), {
@@ -261,12 +280,14 @@
     showReset: true,
     showSearch: true,
     disabledSearch: false,
-    searchButtonFirst: false
+    searchButtonFirst: false,
+    sanitizeOnSearch: false,
+    sanitizeOutput: () => ({})
   })
 
   interface SearchBarEmits {
     reset: []
-    search: []
+    search: [Record<string, any>]
   }
 
   const emit = defineEmits<SearchBarEmits>()
@@ -279,6 +300,108 @@
   const isExpanded = ref(props.defaultExpanded)
 
   const rootProps = ['label', 'labelWidth', 'key', 'type', 'hidden', 'span', 'slots']
+
+  const sanitizeOutputOptions = computed<SanitizeOutputOptions>(() => ({
+    removeEmptyString: props.sanitizeOnSearch,
+    removeEmptyArray: props.sanitizeOnSearch,
+    removeEmptyObject: props.sanitizeOnSearch,
+    removeEmptyRichText: props.sanitizeOnSearch,
+    keepZero: true,
+    keepFalse: true,
+    ...props.sanitizeOutput
+  }))
+
+  const cloneModelValue = (value: Record<string, any> | undefined) => {
+    if (!value) return {}
+
+    const deepClone = (source: unknown): unknown => {
+      if (Array.isArray(source)) {
+        return source.map((item) => deepClone(item))
+      }
+
+      if (source && typeof source === 'object') {
+        const rawSource = toRaw(source)
+        return Object.keys(rawSource).reduce<Record<string, unknown>>((accumulator, key) => {
+          accumulator[key] = deepClone((rawSource as Record<string, unknown>)[key])
+          return accumulator
+        }, {})
+      }
+
+      return source
+    }
+
+    return deepClone(toRaw(value)) as Record<string, any>
+  }
+
+  const isRichTextEmpty = (value: string) => {
+    if (/<(img|video|audio|iframe|embed|object)\b/i.test(value)) {
+      return false
+    }
+
+    return (
+      value
+        .replace(/&nbsp;/gi, '')
+        .replace(/<br\s*\/?>/gi, '')
+        .replace(/<[^>]*>/g, '')
+        .trim() === ''
+    )
+  }
+
+  const sanitizeOutputValue = (value: unknown): unknown => {
+    const options = sanitizeOutputOptions.value
+
+    if (Array.isArray(value)) {
+      const sanitizedArray = value
+        .map((item) => sanitizeOutputValue(item))
+        .filter((item) => item !== undefined)
+      return sanitizedArray.length === 0 && options.removeEmptyArray ? undefined : sanitizedArray
+    }
+
+    if (value && typeof value === 'object') {
+      const rawValue = toRaw(value)
+      const sanitizedObject = Object.entries(rawValue).reduce<Record<string, unknown>>(
+        (accumulator, [key, item]) => {
+          const sanitizedItem = sanitizeOutputValue(item)
+          if (sanitizedItem !== undefined) {
+            accumulator[key] = sanitizedItem
+          }
+          return accumulator
+        },
+        {}
+      )
+      return Object.keys(sanitizedObject).length === 0 && options.removeEmptyObject
+        ? undefined
+        : sanitizedObject
+    }
+
+    if (typeof value === 'string') {
+      if (options.removeEmptyString && value.trim() === '') {
+        return undefined
+      }
+      if (options.removeEmptyRichText && isRichTextEmpty(value)) {
+        return undefined
+      }
+      return value
+    }
+
+    if (value === 0) {
+      return options.keepZero ? value : undefined
+    }
+
+    if (value === false) {
+      return options.keepFalse ? value : undefined
+    }
+
+    return value ?? undefined
+  }
+
+  const getOutput = () => {
+    const rawValue = cloneModelValue(modelValue.value)
+    if (!props.sanitizeOnSearch) {
+      return rawValue
+    }
+    return (sanitizeOutputValue(rawValue) || {}) as Record<string, any>
+  }
 
   const getProps = (item: SearchFormItem) => {
     if (item.props) return item.props
@@ -387,13 +510,23 @@
    * 处理搜索事件
    */
   const handleSearch = () => {
-    emit('search')
+    const output = getOutput()
+
+    if (props.sanitizeOnSearch) {
+      Object.keys(modelValue.value).forEach((key) => {
+        delete modelValue.value[key]
+      })
+      Object.assign(modelValue.value, cloneModelValue(output))
+    }
+
+    emit('search', output)
   }
 
   defineExpose({
     ref: formInstance,
     validate: (...args: any[]) => formInstance.value?.validate(...args),
-    reset: handleReset
+    reset: handleReset,
+    getOutput
   })
 
   // 解构 props 以便在模板中直接使用

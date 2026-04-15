@@ -13,6 +13,10 @@ export interface ZxczOrderItem {
   endtime: string
   status: number
   status_text?: string
+  activity_hit?: number
+  repair_uid?: number
+  repair_reason?: string
+  repair_time?: string
   can_repair?: boolean
 }
 
@@ -28,6 +32,9 @@ export interface ZxczActivityOverview {
   giftRange: string
   minPercent: number
   maxPercent: number
+  giftMode?: 'random' | 'fixed'
+  fixedPercent?: number
+  bonusCap?: number
   normalGiftEnabled: boolean
   mijiaJoin: boolean
   zhiyaJoin?: boolean
@@ -83,6 +90,12 @@ export interface ZxczOrderPageResult {
   total: number
   page: number
   size: number
+}
+
+export interface ZxczOrderExportResult {
+  fileName: string
+  csv: string
+  count: number
 }
 
 export interface ZxczCreateOrderResult {
@@ -155,9 +168,24 @@ export function fetchZxczOrders(params: {
   status?: number
   keyword?: string
   uidKeyword?: string
+  startAt?: string
+  endAt?: string
 }) {
   return request.get<ZxczOrderPageResult>({
     url: '/api/grzx/zxcz/orders',
+    params
+  })
+}
+
+export function exportZxczOrders(params: {
+  status?: number
+  keyword?: string
+  uidKeyword?: string
+  startAt?: string
+  endAt?: string
+}) {
+  return request.get<ZxczOrderExportResult>({
+    url: '/api/grzx/zxcz/orders/export',
     params
   })
 }
@@ -190,10 +218,10 @@ export function fetchZxczPayStatus(outTradeNo: string) {
   })
 }
 
-export function repairZxczOrder(outTradeNo: string) {
+export function repairZxczOrder(outTradeNo: string, reason?: string) {
   return request.post<ZxczRepairResult>({
     url: '/api/grzx/zxcz/repair',
-    data: { outTradeNo }
+    data: { outTradeNo, reason }
   })
 }
 

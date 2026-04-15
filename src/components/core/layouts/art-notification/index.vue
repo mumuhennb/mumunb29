@@ -1,4 +1,3 @@
-<!-- 通知组件 -->
 <template>
   <div
     class="art-notification-panel art-card-sm !shadow-xl"
@@ -10,409 +9,399 @@
     @click.stop
   >
     <div class="flex-cb px-3.5 mt-3.5">
-      <span class="text-base font-medium text-g-800">{{ $t('notice.title') }}</span>
-      <span class="text-xs text-g-800 px-1.5 py-1 c-p select-none rounded hover:bg-g-200">
-        {{ $t('notice.btnRead') }}
-      </span>
+      <span class="text-base font-medium text-g-800">通知中心</span>
+      <ElButton link size="small" :loading="currentLoading" @click="refreshCurrentTab"
+        >刷新</ElButton
+      >
     </div>
 
     <ul class="box-border flex items-end w-full h-12.5 px-3.5 border-b-d">
       <li
-        v-for="(item, index) in barList"
-        :key="index"
+        v-for="item in tabList"
+        :key="item.key"
         class="h-12 leading-12 mr-5 overflow-hidden text-[13px] text-g-700 c-p select-none"
-        :class="{ 'bar-active': barActiveIndex === index }"
-        @click="changeBar(index)"
+        :class="{ 'bar-active': activeTab === item.key }"
+        @click="changeTab(item.key)"
       >
-        {{ item.name }} ({{ item.num }})
+        {{ item.label }} ({{ item.count }})
       </li>
     </ul>
 
-    <div class="w-full h-[calc(100%-95px)]">
-      <div class="h-[calc(100%-60px)] overflow-y-scroll scrollbar-thin">
-        <!-- 通知 -->
-        <ul v-show="barActiveIndex === 0">
-          <li
-            v-for="(item, index) in noticeList"
-            :key="index"
-            class="box-border flex-c px-3.5 py-3.5 c-p last:border-b-0 hover:bg-g-200/60"
-          >
-            <div
-              class="size-9 leading-9 text-center rounded-lg flex-cc"
-              :class="[getNoticeStyle(item.type).iconClass]"
+    <div class="w-full h-[calc(100%-80px)]">
+      <div class="h-full overflow-y-scroll scrollbar-thin">
+        <div v-if="currentLoading" class="h-full flex-cc text-xs text-g-500">数据加载中...</div>
+
+        <template v-else>
+          <ul v-if="activeTab === 'system'">
+            <li
+              v-for="item in systemList"
+              :key="`system-${item.id}`"
+              class="box-border flex-c px-3.5 py-3.5 c-p last:border-b-0 hover:bg-g-200/60"
+              @click="openReadDialog(item)"
             >
-              <ArtSvgIcon class="text-lg !bg-transparent" :icon="getNoticeStyle(item.type).icon" />
-            </div>
-            <div class="w-[calc(100%-45px)] ml-3.5">
+              <div class="size-9 leading-9 text-center rounded-lg flex-cc bg-theme/12 text-theme">
+                <ArtSvgIcon class="text-lg !bg-transparent" icon="ri:notification-3-line" />
+              </div>
+              <div class="w-[calc(100%-45px)] ml-3.5">
+                <h4 class="text-sm font-normal leading-5.5 text-g-900">{{ item.title }}</h4>
+                <p class="mt-1.5 text-xs text-g-500">{{ item.time || '--' }}</p>
+              </div>
+            </li>
+          </ul>
+
+          <ul v-else-if="activeTab === 'superior'">
+            <li
+              v-for="item in superiorList"
+              :key="`superior-${item.id}`"
+              class="box-border flex-c px-3.5 py-3.5 c-p last:border-b-0 hover:bg-g-200/60"
+              @click="openReadDialog(item)"
+            >
+              <div
+                class="size-9 leading-9 text-center rounded-lg flex-cc bg-warning/12 text-warning"
+              >
+                <ArtSvgIcon class="text-lg !bg-transparent" icon="ri:megaphone-line" />
+              </div>
+              <div class="w-[calc(100%-45px)] ml-3.5">
+                <h4 class="text-sm font-normal leading-5.5 text-g-900">{{ item.title }}</h4>
+                <p class="mt-1.5 text-xs text-g-500 superior-preview">
+                  {{ getContentPreview(item.content) }}
+                </p>
+              </div>
+            </li>
+          </ul>
+
+          <ul v-else-if="activeTab === 'signin'">
+            <li
+              v-for="item in signInList"
+              :key="`signin-${item.id}`"
+              class="box-border px-3.5 py-3.5 last:border-b-0 hover:bg-g-200/60"
+            >
               <h4 class="text-sm font-normal leading-5.5 text-g-900">{{ item.title }}</h4>
-              <p class="mt-1.5 text-xs text-g-500">{{ item.time }}</p>
-            </div>
-          </li>
-        </ul>
+              <p class="mt-1.5 text-xs text-g-500">{{ item.time || '--' }}</p>
+            </li>
+          </ul>
 
-        <!-- 消息 -->
-        <ul v-show="barActiveIndex === 1">
-          <li
-            v-for="(item, index) in msgList"
-            :key="index"
-            class="box-border flex-c px-3.5 py-3.5 c-p last:border-b-0 hover:bg-g-200/60"
+          <div v-else class="warning-placeholder">
+            <ArtSvgIcon icon="ri:alarm-warning-line" class="text-4xl text-warning" />
+            <p class="mt-3 text-xs text-g-600">警告模块预留中，后续可接入告警通知。</p>
+          </div>
+
+          <div
+            v-if="currentTabIsEmpty"
+            class="relative top-25 h-full text-g-500 text-center !bg-transparent"
           >
-            <div class="w-9 h-9">
-              <img :src="item.avatar" class="w-full h-full rounded-lg" />
-            </div>
-            <div class="w-[calc(100%-45px)] ml-3.5">
-              <h4 class="text-xs font-normal leading-5.5">{{ item.title }}</h4>
-              <p class="mt-1.5 text-xs text-g-500">{{ item.time }}</p>
-            </div>
-          </li>
-        </ul>
-
-        <!-- 待办 -->
-        <ul v-show="barActiveIndex === 2">
-          <li
-            v-for="(item, index) in pendingList"
-            :key="index"
-            class="box-border px-5 py-3.5 last:border-b-0"
-          >
-            <h4>{{ item.title }}</h4>
-            <p class="text-xs text-g-500">{{ item.time }}</p>
-          </li>
-        </ul>
-
-        <!-- 空状态 -->
-        <div
-          v-show="currentTabIsEmpty"
-          class="relative top-25 h-full text-g-500 text-center !bg-transparent"
-        >
-          <ArtSvgIcon icon="system-uicons:inbox" class="text-5xl" />
-          <p class="mt-3.5 text-xs !bg-transparent"
-            >{{ $t('notice.text[0]') }}{{ barList[barActiveIndex].name }}</p
-          >
-        </div>
-      </div>
-
-      <div class="relative box-border w-full px-3.5">
-        <ElButton class="w-full mt-3" @click="handleViewAll" v-ripple>
-          {{ $t('notice.viewAll') }}
-        </ElButton>
+            <ArtSvgIcon icon="system-uicons:inbox" class="text-5xl" />
+            <p class="mt-3.5 text-xs !bg-transparent">{{ emptyText }}</p>
+          </div>
+        </template>
       </div>
     </div>
 
-    <div class="h-25"></div>
+    <Teleport to="body">
+      <TongzhiReadDialog
+        v-model="readDialogVisible"
+        :title="readDialogData.title"
+        :content="readDialogData.content"
+        :publish-time="readDialogData.time"
+        :author="readDialogData.author"
+      />
+    </Teleport>
   </div>
 </template>
 
 <script setup lang="ts">
-  import { computed, ref, watch, type Ref, type ComputedRef } from 'vue'
-  import { useI18n } from 'vue-i18n'
-
-  // 导入头像图片
-  import avatar1 from '@/assets/images/avatar/avatar1.webp'
-  import avatar2 from '@/assets/images/avatar/avatar2.webp'
-  import avatar3 from '@/assets/images/avatar/avatar3.webp'
-  import avatar4 from '@/assets/images/avatar/avatar4.webp'
-  import avatar5 from '@/assets/images/avatar/avatar5.webp'
-  import avatar6 from '@/assets/images/avatar/avatar6.webp'
+  import { computed, reactive, ref, watch } from 'vue'
+  import { ElMessage } from 'element-plus'
+  import { getSsggLatest } from '@/api/ybp/ssggapi'
+  import { fetchZxczOverview } from '@/api/grzx/zxczapi'
+  import { fetchCzrzList, type CzrzItem } from '@/api/grzx/czrzapi'
+  import { useUserStore } from '@/store/modules/user'
+  import TongzhiReadDialog from '@/views/grzx/tongzhi/TongzhiReadDialog.vue'
 
   defineOptions({ name: 'ArtNotification' })
 
-  interface NoticeItem {
-    /** 标题 */
+  type TabKey = 'system' | 'superior' | 'signin' | 'warning'
+
+  interface AnnouncementItem {
+    id: number
     title: string
-    /** 时间 */
+    content: string
     time: string
-    /** 类型 */
-    type: NoticeType
+    author: string
   }
 
-  interface MessageItem {
-    /** 标题 */
+  interface SignInItem {
+    id: number
     title: string
-    /** 时间 */
-    time: string
-    /** 头像 */
-    avatar: string
-  }
-
-  interface PendingItem {
-    /** 标题 */
-    title: string
-    /** 时间 */
     time: string
   }
-
-  interface BarItem {
-    /** 名称 */
-    name: ComputedRef<string>
-    /** 数量 */
-    num: number
-  }
-
-  interface NoticeStyle {
-    /** 图标 */
-    icon: string
-    /** icon 样式 */
-    iconClass: string
-  }
-
-  type NoticeType = 'email' | 'message' | 'collection' | 'user' | 'notice'
-
-  const { t } = useI18n()
 
   const props = defineProps<{
     value: boolean
   }>()
-
   const emit = defineEmits<{
     'update:value': [value: boolean]
   }>()
 
+  const userStore = useUserStore()
+
   const show = ref(false)
   const visible = ref(false)
-  const barActiveIndex = ref(0)
+  const activeTab = ref<TabKey>('system')
 
-  const useNotificationData = () => {
-    // 通知数据
-    const noticeList = ref<NoticeItem[]>([
-      {
-        title: '新增国际化',
-        time: '2024-6-13 0:10',
-        type: 'notice'
-      },
-      {
-        title: '冷月呆呆给你发了一条消息',
-        time: '2024-4-21 8:05',
-        type: 'message'
-      },
-      {
-        title: '小肥猪关注了你',
-        time: '2020-3-17 21:12',
-        type: 'collection'
-      },
-      {
-        title: '新增使用文档',
-        time: '2024-02-14 0:20',
-        type: 'notice'
-      },
-      {
-        title: '小肥猪给你发了一封邮件',
-        time: '2024-1-20 0:15',
-        type: 'email'
-      },
-      {
-        title: '菜单mock本地真实数据',
-        time: '2024-1-17 22:06',
-        type: 'notice'
-      }
-    ])
+  const systemList = ref<AnnouncementItem[]>([])
+  const superiorList = ref<AnnouncementItem[]>([])
+  const signInList = ref<SignInItem[]>([])
 
-    // 消息数据
-    const msgList = ref<MessageItem[]>([
-      {
-        title: '池不胖 关注了你',
-        time: '2021-2-26 23:50',
-        avatar: avatar1
-      },
-      {
-        title: '唐不苦 关注了你',
-        time: '2021-2-21 8:05',
-        avatar: avatar2
-      },
-      {
-        title: '中小鱼 关注了你',
-        time: '2020-1-17 21:12',
-        avatar: avatar3
-      },
-      {
-        title: '何小荷 关注了你',
-        time: '2021-01-14 0:20',
-        avatar: avatar4
-      },
-      {
-        title: '誶誶淰 关注了你',
-        time: '2020-12-20 0:15',
-        avatar: avatar5
-      },
-      {
-        title: '冷月呆呆 关注了你',
-        time: '2020-12-17 22:06',
-        avatar: avatar6
-      }
-    ])
+  const loadingMap = reactive<Record<TabKey, boolean>>({
+    system: false,
+    superior: false,
+    signin: false,
+    warning: false
+  })
 
-    // 待办数据
-    const pendingList = ref<PendingItem[]>([])
+  const loadedMap = reactive<Record<TabKey, boolean>>({
+    system: false,
+    superior: false,
+    signin: false,
+    warning: true
+  })
 
-    // 标签栏数据
-    const barList = computed<BarItem[]>(() => [
-      {
-        name: computed(() => t('notice.bar[0]')),
-        num: noticeList.value.length
-      },
-      {
-        name: computed(() => t('notice.bar[1]')),
-        num: msgList.value.length
-      },
-      {
-        name: computed(() => t('notice.bar[2]')),
-        num: pendingList.value.length
-      }
-    ])
+  const readDialogVisible = ref(false)
+  const readDialogData = reactive<AnnouncementItem>({
+    id: 0,
+    title: '',
+    content: '',
+    time: '',
+    author: ''
+  })
 
-    return {
-      noticeList,
-      msgList,
-      pendingList,
-      barList
-    }
-  }
-
-  // 样式管理
-  const useNotificationStyles = () => {
-    const noticeStyleMap: Record<NoticeType, NoticeStyle> = {
-      email: {
-        icon: 'ri:mail-line',
-        iconClass: 'bg-warning/12 text-warning'
-      },
-      message: {
-        icon: 'ri:volume-down-line',
-        iconClass: 'bg-success/12 text-success'
-      },
-      collection: {
-        icon: 'ri:heart-3-line',
-        iconClass: 'bg-danger/12 text-danger'
-      },
-      user: {
-        icon: 'ri:volume-down-line',
-        iconClass: 'bg-info/12 text-info'
-      },
-      notice: {
-        icon: 'ri:notification-3-line',
-        iconClass: 'bg-theme/12 text-theme'
-      }
-    }
-
-    const getNoticeStyle = (type: NoticeType): NoticeStyle => {
-      const defaultStyle: NoticeStyle = {
-        icon: 'ri:arrow-right-circle-line',
-        iconClass: 'bg-theme/12 text-theme'
-      }
-
-      return noticeStyleMap[type] || defaultStyle
-    }
-
-    return {
-      getNoticeStyle
-    }
-  }
-
-  // 动画管理
-  const useNotificationAnimation = () => {
-    const showNotice = (open: boolean) => {
-      if (open) {
-        visible.value = true
-        setTimeout(() => {
-          show.value = true
-        }, 5)
-      } else {
-        show.value = false
-        setTimeout(() => {
-          visible.value = false
-        }, 350)
-      }
-    }
-
-    return {
-      showNotice
-    }
-  }
-
-  // 标签页管理
-  const useTabManagement = (
-    noticeList: Ref<NoticeItem[]>,
-    msgList: Ref<MessageItem[]>,
-    pendingList: Ref<PendingItem[]>,
-    businessHandlers: {
-      handleNoticeAll: () => void
-      handleMsgAll: () => void
-      handlePendingAll: () => void
-    }
-  ) => {
-    const changeBar = (index: number) => {
-      barActiveIndex.value = index
-    }
-
-    // 检查当前标签页是否为空
-    const currentTabIsEmpty = computed(() => {
-      const tabDataMap = [noticeList.value, msgList.value, pendingList.value]
-
-      const currentData = tabDataMap[barActiveIndex.value]
-      return currentData && currentData.length === 0
-    })
-
-    const handleViewAll = () => {
-      // 查看全部处理器映射
-      const viewAllHandlers: Record<number, () => void> = {
-        0: businessHandlers.handleNoticeAll,
-        1: businessHandlers.handleMsgAll,
-        2: businessHandlers.handlePendingAll
-      }
-
-      const handler = viewAllHandlers[barActiveIndex.value]
-      handler?.()
-
-      // 关闭通知面板
-      emit('update:value', false)
-    }
-
-    return {
-      changeBar,
-      currentTabIsEmpty,
-      handleViewAll
-    }
-  }
-
-  // 业务逻辑处理
-  const useBusinessLogic = () => {
-    const handleNoticeAll = () => {
-      // 处理查看全部通知
-      console.log('查看全部通知')
-    }
-
-    const handleMsgAll = () => {
-      // 处理查看全部消息
-      console.log('查看全部消息')
-    }
-
-    const handlePendingAll = () => {
-      // 处理查看全部待办
-      console.log('查看全部待办')
-    }
-
-    return {
-      handleNoticeAll,
-      handleMsgAll,
-      handlePendingAll
-    }
-  }
-
-  // 组合所有逻辑
-  const { noticeList, msgList, pendingList, barList } = useNotificationData()
-  const { getNoticeStyle } = useNotificationStyles()
-  const { showNotice } = useNotificationAnimation()
-  const { handleNoticeAll, handleMsgAll, handlePendingAll } = useBusinessLogic()
-  const { changeBar, currentTabIsEmpty, handleViewAll } = useTabManagement(
-    noticeList,
-    msgList,
-    pendingList,
-    { handleNoticeAll, handleMsgAll, handlePendingAll }
+  const roleKeys = computed(() =>
+    Array.isArray(userStore.info?.roles)
+      ? userStore.info.roles.map((item) =>
+          String(item || '')
+            .trim()
+            .toUpperCase()
+        )
+      : []
   )
 
-  // 监听属性变化
+  const currentUid = computed(() => {
+    const profileUid = Number(userStore.info?.profile?.uid || 0)
+    if (profileUid > 0) return profileUid
+    return Number(userStore.info?.userId || 0)
+  })
+
+  const canViewAllSignin = computed(
+    () =>
+      roleKeys.value.includes('R_SUPER') ||
+      roleKeys.value.includes('R_ADMIN') ||
+      roleKeys.value.includes('SUPER') ||
+      roleKeys.value.includes('ADMIN')
+  )
+
+  const tabList = computed(() => [
+    { key: 'system' as TabKey, label: '系统', count: systemList.value.length },
+    { key: 'superior' as TabKey, label: '上级', count: superiorList.value.length },
+    { key: 'signin' as TabKey, label: '签到', count: signInList.value.length },
+    { key: 'warning' as TabKey, label: '警告', count: 0 }
+  ])
+
+  const currentLoading = computed(() => loadingMap[activeTab.value])
+
+  const currentTabIsEmpty = computed(() => {
+    if (activeTab.value === 'warning') return false
+    if (activeTab.value === 'system') return systemList.value.length === 0
+    if (activeTab.value === 'superior') return superiorList.value.length === 0
+    return signInList.value.length === 0
+  })
+
+  const emptyText = computed(() => {
+    if (activeTab.value === 'system') return '暂无系统公告'
+    if (activeTab.value === 'superior') return '暂无上级公告'
+    if (activeTab.value === 'signin') return '暂无签到记录'
+    return ''
+  })
+
+  const showNotice = (open: boolean) => {
+    if (open) {
+      visible.value = true
+      setTimeout(() => {
+        show.value = true
+      }, 5)
+    } else {
+      show.value = false
+      setTimeout(() => {
+        visible.value = false
+      }, 350)
+    }
+  }
+
+  const parseTime = (value: unknown): number => {
+    const text = String(value || '').trim()
+    if (!text) return 0
+    const time = new Date(text.replace(/-/g, '/')).getTime()
+    return Number.isNaN(time) ? 0 : time
+  }
+
+  const formatPoint = (value: unknown): string => {
+    const num = Number(value)
+    if (!Number.isFinite(num)) return String(value ?? 0)
+    const fixed = Math.abs(num).toFixed(2)
+    return fixed.replace(/\.00$/, '').replace(/(\.\d)0$/, '$1')
+  }
+
+  const loadSystemAnnouncements = async (force = false) => {
+    if (!force && loadedMap.system) return
+    loadingMap.system = true
+    try {
+      const list = await getSsggLatest(20)
+      systemList.value = (Array.isArray(list) ? list : []).map((item, index) => ({
+        id: Number(item.id || index + 1),
+        title: String(item.title || '未命名公告'),
+        content: String(item.content || ''),
+        time: String(item.addTime || item.updateTime || ''),
+        author: String(item.author || '系统')
+      }))
+      loadedMap.system = true
+    } catch {
+      if (!loadedMap.system) systemList.value = []
+      ElMessage.error('系统公告加载失败')
+    } finally {
+      loadingMap.system = false
+    }
+  }
+
+  const loadSuperiorAnnouncements = async (force = false) => {
+    if (!force && loadedMap.superior) return
+    loadingMap.superior = true
+    try {
+      const overview = await fetchZxczOverview()
+      const parentUid = Number(overview?.parent?.uid || 0)
+      const notice = String(overview?.parent?.notice || '').trim()
+      superiorList.value = notice
+        ? [
+            {
+              id: parentUid || 1,
+              title: parentUid > 0 ? `上级公告（UID ${parentUid}）` : '上级公告',
+              content: notice,
+              time: '',
+              author: parentUid > 0 ? `UID ${parentUid}` : '上级'
+            }
+          ]
+        : []
+      loadedMap.superior = true
+    } catch {
+      if (!loadedMap.superior) superiorList.value = []
+      ElMessage.error('上级公告加载失败')
+    } finally {
+      loadingMap.superior = false
+    }
+  }
+
+  const buildSignTitle = (row: CzrzItem): string => {
+    const uid = Number(row.uid || 0)
+    const point = formatPoint(row.money)
+    if (canViewAllSignin.value) {
+      return `UID ${uid || '-'} 签到获取${point}积分`
+    }
+    return `签到获取${point}积分`
+  }
+
+  const loadSignInRecords = async (force = false) => {
+    if (!force && loadedMap.signin) return
+    loadingMap.signin = true
+    try {
+      const pageSize = canViewAllSignin.value ? 120 : 80
+      const res = await fetchCzrzList({
+        current: 1,
+        size: pageSize,
+        page: 1,
+        limit: pageSize,
+        type: '每日签到'
+      })
+      let rows = Array.isArray(res?.records) ? res.records : []
+      rows = rows.filter((item) => {
+        const type = String(item.type || '').trim()
+        const text = String(item.text || '')
+        return type === '每日签到' || text.includes('签到')
+      })
+      if (!canViewAllSignin.value && currentUid.value > 0) {
+        rows = rows.filter((item) => Number(item.uid || 0) === currentUid.value)
+      }
+      rows.sort((a, b) => parseTime(b.addtime) - parseTime(a.addtime))
+      signInList.value = rows.map((item, index) => ({
+        id: Number(item.id || index + 1),
+        title: buildSignTitle(item),
+        time: String(item.addtime || '')
+      }))
+      loadedMap.signin = true
+    } catch {
+      if (!loadedMap.signin) signInList.value = []
+      ElMessage.error('签到记录加载失败')
+    } finally {
+      loadingMap.signin = false
+    }
+  }
+
+  const loadTabData = async (tab: TabKey, force = false) => {
+    if (tab === 'system') {
+      await loadSystemAnnouncements(force)
+      return
+    }
+    if (tab === 'superior') {
+      await loadSuperiorAnnouncements(force)
+      return
+    }
+    if (tab === 'signin') {
+      await loadSignInRecords(force)
+    }
+  }
+
+  const loadAllTabsData = async (force = false) => {
+    await Promise.all([
+      loadSystemAnnouncements(force),
+      loadSuperiorAnnouncements(force),
+      loadSignInRecords(force)
+    ])
+  }
+
+  const changeTab = (tab: TabKey) => {
+    activeTab.value = tab
+    void loadTabData(tab)
+  }
+
+  const refreshCurrentTab = () => {
+    void loadTabData(activeTab.value, true)
+  }
+
+  const getContentPreview = (content: string) => {
+    return String(content || '')
+      .replace(/\r\n/g, '\n')
+      .replace(/\r/g, '\n')
+      .replace(/\n+/g, ' ')
+      .trim()
+  }
+
+  const openReadDialog = (item: AnnouncementItem) => {
+    emit('update:value', false)
+    readDialogData.id = item.id
+    readDialogData.title = item.title
+    readDialogData.content = item.content
+    readDialogData.time = item.time
+    readDialogData.author = item.author
+    readDialogVisible.value = true
+  }
+
   watch(
     () => props.value,
-    (newValue) => {
-      showNotice(newValue)
+    (open) => {
+      showNotice(open)
+      if (open) {
+        // 仅在点击通知按钮展开后请求数据，避免首页首屏负担。
+        // 展开时并行加载各 Tab 数据，确保用户不切换也能看到各分类数量。
+        void loadAllTabsData(true)
+      }
     }
   )
 </script>
@@ -440,6 +429,16 @@
   .bar-active {
     color: var(--theme-color) !important;
     border-bottom: 2px solid var(--theme-color);
+  }
+
+  .warning-placeholder {
+    @apply h-full flex flex-col items-center justify-center text-center px-4;
+  }
+
+  .superior-preview {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .scrollbar-thin::-webkit-scrollbar {

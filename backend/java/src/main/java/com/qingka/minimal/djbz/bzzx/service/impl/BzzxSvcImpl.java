@@ -9,6 +9,8 @@ import com.qingka.minimal.djbz.bzzx.mapper.BzzxMap;
 import com.qingka.minimal.djbz.bzzx.service.BzzxSvc;
 import com.qingka.minimal.djbz.bzzx.vo.BzzxItemVo;
 import com.qingka.minimal.djbz.bzzx.vo.BzzxPgVo;
+import com.qingka.minimal.security.AdminRoleSupport;
+import jakarta.annotation.Resource;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -25,6 +27,8 @@ public class BzzxSvcImpl implements BzzxSvc {
   private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
   private final BzzxMap bzzxMap;
+  @Resource
+  private AdminRoleSupport adminRoleSupport;
 
   public BzzxSvcImpl(BzzxMap bzzxMap) {
     this.bzzxMap = bzzxMap;
@@ -250,7 +254,7 @@ public class BzzxSvcImpl implements BzzxSvc {
   }
 
   private boolean isAdmin(Integer uid) {
-    return Integer.valueOf(1).equals(uid);
+    return adminRoleSupport.isAdminOrSuper(uid);
   }
 
   private void ensureAuthenticated(Integer uid) {

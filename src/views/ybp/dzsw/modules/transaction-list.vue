@@ -3,14 +3,16 @@
     class="mb-5 max-sm:mb-4"
     :maxCount="4"
     :list="dataList"
-    title="最近活动"
-    subtitle="订单处理状态"
+    title="最近操作日志"
+    subtitle="最新状态变化"
     :showMoreButton="true"
     @more="handleMore"
   />
 </template>
 
 <script setup lang="ts">
+  import { useRouter } from 'vue-router'
+
   interface Props {
     data: Api.Dashboard.EcommerceTransactionListData
   }
@@ -24,6 +26,7 @@
   }
 
   const props = defineProps<Props>()
+  const router = useRouter()
 
   const dataList = computed<TransactionItem[]>(() => {
     const list = Array.isArray(props.data.list) ? props.data.list : []
@@ -37,6 +40,6 @@
   })
 
   const handleMore = (): void => {
-    // reserve
+    router.push('/grzx/czrz')
   }
 </script>

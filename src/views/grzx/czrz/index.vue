@@ -57,7 +57,7 @@
   <ElDialog v-model="detailDialogVisible" width="700px" title="日志详情" destroy-on-close>
     <ElDescriptions v-if="detailRow" :column="2" border>
       <ElDescriptionsItem label="日志ID">{{ detailRow.id }}</ElDescriptionsItem>
-      <ElDescriptionsItem label="用户UID">{{ detailRow.uid }}</ElDescriptionsItem>
+      <ElDescriptionsItem v-if="isManager" label="用户UID">{{ detailRow.uid }}</ElDescriptionsItem>
       <ElDescriptionsItem label="操作类型">
         <ElTag :type="detailTypeTag" effect="light">{{ detailRow.type || '-' }}</ElTag>
       </ElDescriptionsItem>
@@ -66,15 +66,19 @@
       </ElDescriptionsItem>
       <ElDescriptionsItem label="积分变动">{{ detailRow.money || '0' }}</ElDescriptionsItem>
       <ElDescriptionsItem label="操作后余额">{{ detailRow.smoney || '-' }}</ElDescriptionsItem>
-      <ElDescriptionsItem label="IP">{{ detailRow.ip || '-' }}</ElDescriptionsItem>
-      <ElDescriptionsItem label="城市">{{ detailRow.city || '-' }}</ElDescriptionsItem>
+      <ElDescriptionsItem v-if="isManager" label="IP">{{ detailRow.ip || '-' }}</ElDescriptionsItem>
+      <ElDescriptionsItem v-if="isManager" label="城市">{{
+        detailRow.city || '-'
+      }}</ElDescriptionsItem>
       <ElDescriptionsItem label="操作时间" :span="2">{{
         detailRow.addtime || '-'
       }}</ElDescriptionsItem>
       <ElDescriptionsItem label="操作内容" :span="2">{{
         detailRow.text || '-'
       }}</ElDescriptionsItem>
-      <ElDescriptionsItem label="地址" :span="2">{{ detailRow.address || '-' }}</ElDescriptionsItem>
+      <ElDescriptionsItem v-if="isManager" label="地址" :span="2">{{
+        detailRow.address || '-'
+      }}</ElDescriptionsItem>
     </ElDescriptions>
 
     <template #footer>
@@ -89,10 +93,32 @@
   import ArtButtonTable from '@/components/core/forms/art-button-table/index.vue'
   import { useTable } from '@/hooks/core/useTable'
   import { exportCzrzLogs, fetchCzrzDetail, fetchCzrzList, type CzrzItem } from '@/api/grzx/czrzapi'
+  import { useUserStore } from '@/store/modules/user'
 
   defineOptions({ name: 'GrzxCzrz' })
 
   type TagType = 'success' | 'warning' | 'info' | 'danger' | 'primary'
+  const userStore = useUserStore()
+  const roleKeys = computed(() =>
+    Array.isArray(userStore.info?.roles)
+      ? userStore.info.roles.map((item) =>
+          String(item || '')
+            .trim()
+            .toUpperCase()
+        )
+      : []
+  )
+  const isManager = computed(
+    () =>
+      roleKeys.value.includes('R_SUPER') ||
+      roleKeys.value.includes('R_ADMIN') ||
+      roleKeys.value.includes('SUPER') ||
+      roleKeys.value.includes('ADMIN')
+  )
+  const SENSITIVE_LOG_TYPE = '对接重试'
+  const isSensitiveLogType = (type?: string) => String(type || '').trim() === SENSITIVE_LOG_TYPE
+  const sanitizeLogRows = (rows: CzrzItem[] | null | undefined) =>
+    Array.isArray(rows) ? rows.filter((row) => !isSensitiveLogType(row?.type)) : []
 
   const typeTagMap: Record<string, TagType> = {
     登录: 'primary',
@@ -196,6 +222,36 @@
   const detailRow = ref<CzrzItem | null>(null)
   const exporting = ref(false)
 
+  type CzrzTableParams = {
+    current: number
+    size: number
+    type?: string
+    types?: string
+    qq?: string
+    startTime?: string
+    endTime?: string
+  }
+
+  const fetchCzrzTable = (
+    params: CzrzTableParams
+  ): Promise<Api.Common.PaginatedResponse<CzrzItem>> =>
+    fetchCzrzList({
+      current: params.current,
+      size: params.size,
+      page: params.current,
+      limit: params.size,
+      type: params.type || '',
+      types: params.types || '',
+      qq: params.qq || '',
+      startTime: params.startTime || '',
+      endTime: params.endTime || ''
+    }).then((res) => ({
+      records: sanitizeLogRows(res?.records),
+      total: Number(res?.total || 0),
+      current: Number(res?.current || params.current || 1),
+      size: Number(res?.size || params.size || 10)
+    }))
+
   const {
     columns,
     columnChecks,
@@ -208,118 +264,121 @@
     handleSizeChange,
     handleCurrentChange,
     refreshData
-  } = useTable({
+  } = useTable<typeof fetchCzrzTable>({
     core: {
-      apiFn: (params: {
-        current: number
-        size: number
-        type?: string
-        types?: string
-        qq?: string
-        startTime?: string
-        endTime?: string
-      }) =>
-        fetchCzrzList({
-          current: params.current,
-          size: params.size,
-          page: params.current,
-          limit: params.size,
-          type: params.type || '',
-          types: params.types || '',
-          qq: params.qq || '',
-          startTime: params.startTime || '',
-          endTime: params.endTime || ''
-        }),
+      apiFn: fetchCzrzTable,
       apiParams: {
         current: 1,
-        size: 20,
+        size: 10,
         type: '',
         types: '',
         qq: '',
         startTime: '',
         endTime: ''
       },
-      columnsFactory: () => [
-        {
-          prop: 'operation',
-          label: '操作',
-          width: 138,
-          align: 'center',
-          headerAlign: 'center',
-          formatter: (row: CzrzItem) =>
-            h('div', { class: 'table-op-cell' }, [
-              h(ArtButtonTable, {
-                type: 'view',
-                onClick: () => openDetail(row)
-              }),
-              h(ArtButtonTable, {
-                icon: 'ri:file-copy-line',
-                buttonBgColor: 'var(--el-color-primary-light-9)',
-                iconColor: 'var(--el-color-primary)',
-                onClick: () => copyRowInfo(row)
-              })
-            ])
-        },
-        {
-          prop: 'uid',
-          label: '用户UID',
-          width: 132,
-          sortable: true,
-          align: 'center',
-          headerAlign: 'center'
-        },
-        {
-          prop: 'type',
-          label: '操作类型',
-          width: 156,
-          align: 'center',
-          headerAlign: 'center',
-          formatter: (row: CzrzItem) => {
-            const tagType = resolveTypeTag(row.type)
-            return h(ElTag, { type: tagType, effect: 'light' }, () => row.type || '-')
-          }
-        },
-        {
-          prop: 'status',
-          label: '状态',
-          width: 98,
-          align: 'center',
-          headerAlign: 'center',
-          formatter: (row: CzrzItem) => {
-            const status = resolveMoneyStatus(row.money)
-            return h(ElTag, { type: status.tag, effect: 'light' }, () => status.text)
-          }
-        },
-        {
-          prop: 'money',
-          label: '积分变动',
-          width: 110,
-          align: 'center',
-          headerAlign: 'center',
-          formatter: (row: CzrzItem) => {
-            const money = Number(row.money || 0)
-            const color =
-              money > 0
-                ? 'var(--el-color-success)'
-                : money < 0
-                  ? 'var(--el-color-danger)'
-                  : 'var(--el-text-color-secondary)'
-            return h('span', { style: { color, fontWeight: 600 } }, String(row.money || '0'))
-          }
-        },
-        { prop: 'smoney', label: '操作后余额', width: 128, align: 'center', headerAlign: 'center' },
-        {
-          prop: 'text',
-          label: '操作内容',
-          minWidth: 300,
-          formatter: (row: CzrzItem) =>
-            h('span', { class: 'operation-text-cell' }, String(row.text || '-'))
-        },
-        { prop: 'addtime', label: '操作时间', width: 170, sortable: true },
-        { prop: 'ip', label: 'IP', width: 130 },
-        { prop: 'city', label: '城市', width: 120 },
-        { prop: 'address', label: '地址', minWidth: 200, showOverflowTooltip: true }
-      ]
+      columnsFactory: () => {
+        const adminUidColumn = isManager.value
+          ? [
+              {
+                prop: 'uid',
+                label: '用户UID',
+                minWidth: 120,
+                sortable: true,
+                align: 'center',
+                headerAlign: 'center',
+                showOverflowTooltip: true
+              }
+            ]
+          : []
+        const adminRightColumns = isManager.value
+          ? [
+              { prop: 'ip', label: 'IP', minWidth: 140, showOverflowTooltip: true },
+              { prop: 'city', label: '城市', minWidth: 120, showOverflowTooltip: true },
+              { prop: 'address', label: '地址', minWidth: 220, showOverflowTooltip: true }
+            ]
+          : []
+
+        return [
+          {
+            prop: 'operation',
+            label: '操作',
+            minWidth: 168,
+            align: 'center',
+            headerAlign: 'center',
+            formatter: (row: CzrzItem) =>
+              h('div', { class: 'table-op-cell' }, [
+                h(ArtButtonTable, {
+                  type: 'view',
+                  onClick: () => openDetail(row)
+                }),
+                h(ArtButtonTable, {
+                  icon: 'ri:file-copy-line',
+                  buttonBgColor: 'var(--el-color-primary-light-9)',
+                  iconColor: 'var(--el-color-primary)',
+                  onClick: () => copyRowInfo(row)
+                })
+              ])
+          },
+          ...adminUidColumn,
+          {
+            prop: 'type',
+            label: '操作类型',
+            minWidth: 140,
+            align: 'center',
+            headerAlign: 'center',
+            showOverflowTooltip: true,
+            formatter: (row: CzrzItem) => {
+              const tagType = resolveTypeTag(row.type)
+              return h(ElTag, { type: tagType, effect: 'light' }, () => row.type || '-')
+            }
+          },
+          {
+            prop: 'status',
+            label: '状态',
+            width: 98,
+            align: 'center',
+            headerAlign: 'center',
+            formatter: (row: CzrzItem) => {
+              const status = resolveMoneyStatus(row.money)
+              return h(ElTag, { type: status.tag, effect: 'light' }, () => status.text)
+            }
+          },
+          {
+            prop: 'money',
+            label: '积分变动',
+            width: 110,
+            align: 'center',
+            headerAlign: 'center',
+            formatter: (row: CzrzItem) => {
+              const money = Number(row.money || 0)
+              const color =
+                money > 0
+                  ? 'var(--el-color-success)'
+                  : money < 0
+                    ? 'var(--el-color-danger)'
+                    : 'var(--el-text-color-secondary)'
+              return h('span', { style: { color, fontWeight: 600 } }, String(row.money || '0'))
+            }
+          },
+          {
+            prop: 'smoney',
+            label: '操作后余额',
+            width: 128,
+            align: 'center',
+            headerAlign: 'center'
+          },
+          {
+            prop: 'text',
+            label: '操作内容',
+            minWidth: 360,
+            className: 'operation-text-col',
+            formatter: (row: CzrzItem) =>
+              h('span', { class: 'operation-text-cell' }, String(row.text || '-'))
+          },
+          { prop: 'addtime', label: '操作时间', width: 170, sortable: true },
+          ...adminRightColumns
+        ]
+      }
     }
   })
 
@@ -391,7 +450,7 @@
         ...payload,
         limit: 5000
       })
-      const records = Array.isArray(result?.records) ? result.records : []
+      const records = sanitizeLogRows(result?.records)
       if (!records.length) {
         ElMessage.warning('暂无可导出的日志')
         return
@@ -404,20 +463,29 @@
   }
 
   const openDetail = async (row: CzrzItem) => {
+    if (isSensitiveLogType(row?.type)) {
+      ElMessage.warning('该日志已屏蔽')
+      return
+    }
     const id = Number(row.id || 0)
     if (!id) {
       ElMessage.warning('日志ID无效，无法查看详情')
       return
     }
     const detail = await fetchCzrzDetail(id)
+    if (isSensitiveLogType(detail?.type)) {
+      ElMessage.warning('该日志已屏蔽')
+      return
+    }
     detailRow.value = detail || row
     detailDialogVisible.value = true
   }
 
   const buildCopyText = (row: CzrzItem) => {
     const statusText = resolveMoneyStatus(row.money).text
+    const headText = isManager.value ? `用户UID：${String(row.uid ?? '')}；` : ''
     return [
-      `用户UID：${String(row.uid ?? '')}；操作类型：${String(row.type || '-')}；状态：${statusText}；积分变动：${String(row.money ?? '0')}；操作后余额：${String(row.smoney ?? '-')}；操作内容：${String(row.text || '-')}`,
+      `${headText}操作类型：${String(row.type || '-')}；状态：${statusText}；积分变动：${String(row.money ?? '0')}；操作后余额：${String(row.smoney ?? '-')}；操作内容：${String(row.text || '-')}`,
       `操作时间：${String(row.addtime || '-')}`
     ].join('\n')
   }
@@ -449,22 +517,27 @@
   const exportAsCsv = (rows: CzrzItem[]) => {
     const headers = [
       ['id', '日志ID'],
-      ['uid', '用户UID'],
       ['type', '操作类型'],
       ['status', '状态'],
       ['money', '积分变动'],
       ['smoney', '操作后余额'],
       ['text', '操作内容'],
-      ['addtime', '操作时间'],
-      ['ip', 'IP'],
-      ['city', '城市'],
-      ['address', '地址']
+      ['addtime', '操作时间']
     ] as const
+    const adminHeaders = isManager.value
+      ? ([
+          ['uid', '用户UID'],
+          ['ip', 'IP'],
+          ['city', '城市'],
+          ['address', '地址']
+        ] as const)
+      : []
+    const finalHeaders = [...headers.slice(0, 1), ...adminHeaders, ...headers.slice(1)]
 
-    const lines = [headers.map(([, label]) => escapeCsv(label)).join(',')]
+    const lines = [finalHeaders.map(([, label]) => escapeCsv(label)).join(',')]
     for (const row of rows) {
       const status = resolveMoneyStatus(row.money).text
-      const line = headers
+      const line = finalHeaders
         .map(([key]) => {
           if (key === 'status') return escapeCsv(status)
           return escapeCsv(readCsvCell(row, key))
@@ -540,6 +613,14 @@
 
   .table-card {
     border-radius: 12px;
+    min-height: 0;
+
+    :deep(.el-card__body) {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+    }
   }
 
   .table-op-cell {
@@ -555,19 +636,35 @@
 
   .operation-text-cell {
     display: block;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    word-break: break-all;
+    line-height: 1.5;
   }
 
-  .table-card {
-    min-height: 0;
+  :deep(.operation-text-col .cell) {
+    white-space: normal !important;
+    overflow: visible;
+    text-overflow: clip;
+    line-height: 1.5;
   }
 
-  .table-card :deep(.el-card__body) {
+  :deep(.czrz-table) {
     display: flex;
     flex-direction: column;
+    flex: 1;
     min-height: 0;
+    height: 100%;
+  }
+
+  :deep(.czrz-table .el-table) {
+    flex: 1;
+    min-height: 0;
+  }
+
+  :deep(.czrz-table .custom-pagination) {
+    margin-top: auto;
   }
 
   .table-header {
@@ -603,4 +700,3 @@
     }
   }
 </style>
-

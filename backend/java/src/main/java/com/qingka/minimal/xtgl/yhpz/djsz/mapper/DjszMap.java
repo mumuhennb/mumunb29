@@ -116,6 +116,30 @@ public class DjszMap {
     return jdbcTemplate.update("DELETE FROM qingka_wangke_dengji WHERE id = ? LIMIT 1", id);
   }
 
+  public boolean hasSuperRole(Integer uid) {
+    if (uid == null || uid <= 0) {
+      return false;
+    }
+    try {
+      Long count = jdbcTemplate.queryForObject(
+        """
+        SELECT COUNT(*)
+        FROM qingka_wangke_user_role ur
+        INNER JOIN qingka_wangke_role r ON r.id = ur.role_id
+        WHERE ur.uid = ?
+          AND r.status = 1
+          AND r.enabled = 1
+          AND UPPER(TRIM(IFNULL(r.role_key, ''))) IN ('R_SUPER', 'SUPER')
+        """,
+        Long.class,
+        uid
+      );
+      return count != null && count > 0L;
+    } catch (Exception ignore) {
+      return false;
+    }
+  }
+
   private DjszEnt toEnt(java.sql.ResultSet rs) throws java.sql.SQLException {
     DjszEnt ent = new DjszEnt();
     ent.setId(rs.getInt("id"));

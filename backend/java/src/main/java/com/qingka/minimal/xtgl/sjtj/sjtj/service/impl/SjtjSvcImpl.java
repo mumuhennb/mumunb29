@@ -20,7 +20,6 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -82,9 +81,33 @@ public class SjtjSvcImpl implements SjtjSvc {
     if (currentUserId == null || currentUserId <= 0) {
       throw new SjtjBizEx(401, "Unauthorized");
     }
-    if (!Objects.equals(currentUserId, 1)) {
+    Long matched =
+      jdbcTemplate.queryForObject(
+        """
+        SELECT COUNT(*)
+        FROM qingka_wangke_user_role ur
+        INNER JOIN qingka_wangke_role r ON r.id = ur.role_id
+        WHERE ur.uid = ?
+          AND r.status = 1
+          AND r.enabled = 1
+          AND UPPER(TRIM(IFNULL(r.role_key, ''))) IN ('R_SUPER', 'SUPER')
+        """,
+        Long.class,
+        currentUserId
+      );
+    if (matched == null || matched <= 0L) {
       throw new SjtjBizEx(403, "No permission");
     }
+  }
+
+  private String notSuperUserSql(String uidExpr) {
+    return "NOT EXISTS ("
+      + "SELECT 1 FROM qingka_wangke_user_role ur "
+      + "JOIN qingka_wangke_role r ON r.id = ur.role_id "
+      + "WHERE ur.uid = " + uidExpr + " "
+      + "AND r.status = 1 AND r.enabled = 1 "
+      + "AND UPPER(TRIM(IFNULL(r.role_key, ''))) IN ('R_SUPER','SUPER')"
+      + ")";
   }
 
   private TimeRangeSet buildTimeRangeSet() {
@@ -151,7 +174,7 @@ public class SjtjSvcImpl implements SjtjSvc {
     BigDecimal amount = queryDecimal(amountSql, amountArgs.toArray());
 
     long newAgentCount = queryLong(
-      "SELECT COUNT(*) FROM qingka_wangke_user WHERE uid != 1 AND addtime >= ? AND addtime < ?",
+      "SELECT COUNT(*) FROM qingka_wangke_user u WHERE " + notSuperUserSql("u.uid") + " AND addtime >= ? AND addtime < ?",
       startTime,
       endTime
     );
@@ -742,4 +765,3 @@ public class SjtjSvcImpl implements SjtjSvc {
 
   private record AiCacheEntry(Map<String, Object> payload, long expireEpochSecond) {}
 }
-

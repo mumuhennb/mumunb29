@@ -48,6 +48,10 @@ export interface DlglLevelOptions {
   defaultPass: string
   admin: boolean
   crossRechargeEnabled?: boolean
+  userHtkhEnabled?: boolean
+  flatOpenAllowed?: boolean
+  agentFlatOpenExtraFee?: number
+  apiKeyOpenFee?: number
 }
 
 export interface DlglUidPayload {
@@ -79,6 +83,17 @@ export interface DlglAddPayload {
   user: string
   pass: string
   addprice: number
+  qq?: string
+  wx?: string
+  active?: 0 | 1
+  yqprice?: number
+  money?: number
+  zcz?: number
+  dd?: number
+  wxpush?: string
+  kuahu?: '0' | '1'
+  key?: string
+  czAuth?: '0' | '1'
 }
 
 export interface DlglResetPasswordPayload extends DlglUidPayload {

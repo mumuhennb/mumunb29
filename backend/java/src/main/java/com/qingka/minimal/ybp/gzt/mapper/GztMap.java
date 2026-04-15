@@ -366,6 +366,30 @@ public class GztMap {
         return txt(list.get(0));
     }
 
+    public boolean hasSuperRole(Integer uid) {
+        if (uid == null || uid <= 0) {
+            return false;
+        }
+        try {
+            Long count = jdbcTemplate.queryForObject(
+                    """
+                    select count(1)
+                    from qingka_wangke_user_role ur
+                    join qingka_wangke_role r on r.id = ur.role_id
+                    where ur.uid = ?
+                      and r.status = 1
+                      and r.enabled = 1
+                      and upper(trim(ifnull(r.role_key, ''))) in ('R_SUPER', 'SUPER')
+                    """,
+                    Long.class,
+                    uid
+            );
+            return count != null && count > 0;
+        } catch (Exception ignore) {
+            return false;
+        }
+    }
+
     private UsrEnt toUsr(ResultSet rs) throws java.sql.SQLException {
         UsrEnt ent = new UsrEnt();
         ent.setUid(rs.getInt("uid"));

@@ -13,10 +13,12 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Repository
 public class UserDao {
     private final JdbcTemplate jdbcTemplate;
+    private final Map<String, Boolean> userColumnExistsCache = new ConcurrentHashMap<>();
 
     public UserDao(JdbcTemplate jdbcTemplate) {
         this.jdbcTemplate = jdbcTemplate;
@@ -38,19 +40,29 @@ public class UserDao {
 
     public List<Integer> findRoleIdsByUid(Integer uid) {
         String sql = "select role_id from qingka_wangke_user_role where uid = ?";
-        return jdbcTemplate.query(sql, (rs, rowNum) -> rs.getInt("role_id"), uid);
+        List<Integer> roles = jdbcTemplate.query(sql, (rs, rowNum) -> rs.getInt("role_id"), uid);
+        if (roles != null && !roles.isEmpty()) {
+            return roles;
+        }
+        Integer userRoleId = findRoleIdByKey("R_USER");
+        if (userRoleId != null && userRoleId > 0) {
+            return List.of(userRoleId);
+        }
+        return List.of();
     }
 
     public Map<String, Object> findDetailByUid(Integer uid) {
+        String wxpushExpr = hasUserColumn("wxpush") ? "wxpush" : "NULL AS wxpush";
+        String feishuKeyExpr = hasUserColumn("feishukey") ? "feishukey" : "NULL AS feishukey";
         String sql = """
                 select
                   uid, uuid, user, name, money, zcz, addprice, `key` as api_key, yqm, yqprice,
                   notice, addtime, endtime, ip, active, qq, wx, wxshowdoc, tg_bot_token, tg_chat_id,
-                  dd, wxpush, feishukey, kuahu, czAuth, email, user_settings
+                  dd, %s, %s, kuahu, czAuth, email, user_settings
                 from qingka_wangke_user
                 where uid = ?
                 limit 1
-                """;
+                """.formatted(wxpushExpr, feishuKeyExpr);
         List<Map<String, Object>> list = jdbcTemplate.queryForList(sql, uid);
         if (list.isEmpty()) {
             return null;
@@ -303,33 +315,65 @@ public class UserDao {
             String email,
             String addtime
     ) {
-        String sql = """
-                insert into qingka_wangke_user(
-                  uuid,`user`,pass,name,addprice,yqprice,addtime,qq,wx,active,yqm,money,zcz,dd,wxpush,kuahu,`key`,email,`czAuth`
-                ) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-                """;
+        List<String> columns = new ArrayList<>();
+        List<Object> values = new ArrayList<>();
+
+        columns.add("uuid");
+        values.add(parentUid);
+        columns.add("`user`");
+        values.add(user);
+        columns.add("pass");
+        values.add(pass);
+        columns.add("name");
+        values.add(name);
+        columns.add("addprice");
+        values.add(rate);
+        columns.add("yqprice");
+        values.add(rate);
+        columns.add("addtime");
+        values.add(addtime);
+        columns.add("qq");
+        values.add(user);
+        columns.add("wx");
+        values.add("");
+        columns.add("active");
+        values.add("1");
+        columns.add("yqm");
+        values.add(inviteCode);
+        columns.add("money");
+        values.add(BigDecimal.ZERO);
+        columns.add("zcz");
+        values.add(BigDecimal.ZERO);
+        columns.add("dd");
+        values.add(0);
+        if (hasUserColumn("wxpush")) {
+            columns.add("wxpush");
+            values.add("");
+        }
+        columns.add("kuahu");
+        values.add("0");
+        columns.add("`key`");
+        values.add("0");
+        columns.add("email");
+        values.add(email);
+        columns.add("`czAuth`");
+        values.add("0");
+
+        StringBuilder placeholders = new StringBuilder();
+        for (int i = 0; i < columns.size(); i++) {
+            if (i > 0) {
+                placeholders.append(",");
+            }
+            placeholders.append("?");
+        }
+
+        String sql = "insert into qingka_wangke_user(" + String.join(",", columns) + ") values(" + placeholders + ")";
         KeyHolder keyHolder = new GeneratedKeyHolder();
         int updated = jdbcTemplate.update((PreparedStatementCreator) conn -> {
             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS);
-            ps.setObject(1, parentUid);
-            ps.setString(2, user);
-            ps.setString(3, pass);
-            ps.setString(4, name);
-            ps.setBigDecimal(5, rate);
-            ps.setBigDecimal(6, rate);
-            ps.setString(7, addtime);
-            ps.setString(8, user);
-            ps.setString(9, "");
-            ps.setString(10, "1");
-            ps.setString(11, inviteCode);
-            ps.setBigDecimal(12, BigDecimal.ZERO);
-            ps.setBigDecimal(13, BigDecimal.ZERO);
-            ps.setInt(14, 0);
-            ps.setString(15, "");
-            ps.setString(16, "0");
-            ps.setString(17, "0");
-            ps.setString(18, email);
-            ps.setString(19, "0");
+            for (int i = 0; i < values.size(); i++) {
+                ps.setObject(i + 1, values.get(i));
+            }
             return ps;
         }, keyHolder);
         if (updated <= 0 || keyHolder.getKey() == null) {
@@ -353,5 +397,45 @@ public class UserDao {
                 pass,
                 user
         );
+    }
+
+    public int updatePasswordByUid(Integer uid, String pass) {
+        return jdbcTemplate.update(
+                "update qingka_wangke_user set pass = ? where uid = ? limit 1",
+                pass,
+                uid
+        );
+    }
+
+    private boolean hasUserColumn(String columnName) {
+        if (!StringUtils.hasText(columnName)) {
+            return false;
+        }
+        return userColumnExistsCache.computeIfAbsent(columnName, key -> {
+            List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                    "show columns from qingka_wangke_user like ?",
+                    key
+            );
+            return rows != null && !rows.isEmpty();
+        });
+    }
+
+    private Integer findRoleIdByKey(String roleKey) {
+        if (!StringUtils.hasText(roleKey)) {
+            return null;
+        }
+        try {
+            List<Integer> rows = jdbcTemplate.query(
+                    "select id from qingka_wangke_role where role_key = ? limit 1",
+                    (rs, rowNum) -> rs.getInt("id"),
+                    roleKey
+            );
+            if (rows.isEmpty()) {
+                return null;
+            }
+            return rows.get(0);
+        } catch (Exception ignore) {
+            return null;
+        }
     }
 }

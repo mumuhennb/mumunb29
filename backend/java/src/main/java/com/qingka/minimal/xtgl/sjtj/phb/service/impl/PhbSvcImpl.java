@@ -11,7 +11,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -69,7 +68,20 @@ public class PhbSvcImpl implements PhbSvc {
   }
 
   private boolean isSuperAdmin(Integer currentUid) {
-    return Objects.equals(currentUid, 1);
+    if (currentUid == null || currentUid <= 0) {
+      return false;
+    }
+    String sql = """
+      SELECT COUNT(1)
+      FROM qingka_wangke_user_role ur
+      JOIN qingka_wangke_role r ON r.id = ur.role_id
+      WHERE ur.uid = ?
+        AND r.status = 1
+        AND r.enabled = 1
+        AND UPPER(TRIM(IFNULL(r.role_key, ''))) IN ('R_SUPER', 'SUPER')
+      """;
+    Integer total = jdbcTemplate.queryForObject(sql, Integer.class, currentUid);
+    return total != null && total > 0;
   }
 
   private Map<String, Object> buildNoPermissionPayload() {
@@ -77,7 +89,7 @@ public class PhbSvcImpl implements PhbSvc {
 
     Map<String, Object> payload = new LinkedHashMap<>();
     payload.put("forbidden", true);
-    payload.put("forbidden_message", "仅超级管理员（UID=1）可访问该页面");
+    payload.put("forbidden_message", "仅超级管理员（R_SUPER）可访问该页面");
     payload.put("weekly", Map.of("period", PERIOD_THIS_WEEK, "cards", buildEmptyRankCardList()));
     payload.put("daily", Map.of("date", selectedDate.format(DATE_FORMATTER), "cards", buildEmptyRankCardList()));
     payload.put(

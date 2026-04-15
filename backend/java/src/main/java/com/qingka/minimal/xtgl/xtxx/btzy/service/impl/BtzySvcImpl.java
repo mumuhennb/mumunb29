@@ -50,6 +50,7 @@ public class BtzySvcImpl implements BtzySvc {
 
   private static final long PUBLIC_IP_CACHE_MS = 10 * 60 * 1000L;
   private static final long NGINX_CACHE_MS = 10 * 60 * 1000L;
+  private static final long STATS_CACHE_MS = 700L;
 
   private static final List<String> PUBLIC_IP_URLS = List.of(
     "https://api.ipify.org",
@@ -65,6 +66,7 @@ public class BtzySvcImpl implements BtzySvc {
   private final HttpClient httpClient;
 
   private final AtomicReference<RuntimeSample> runtimeSampleRef = new AtomicReference<>();
+  private final AtomicReference<CachedStats> statsCacheRef = new AtomicReference<>();
   private final AtomicReference<CachedText> publicIpCacheRef = new AtomicReference<>();
   private final AtomicReference<CachedText> nginxVersionCacheRef = new AtomicReference<>();
 
@@ -84,13 +86,17 @@ public class BtzySvcImpl implements BtzySvc {
   @Override
   public Map<String, Object> stats(Integer uid, String clientIp) {
     ensureAdmin(uid);
+    long now = System.currentTimeMillis();
+    CachedStats cached = statsCacheRef.get();
+    if (cached != null && now < cached.expireAtMs()) {
+      return withClientIp(cached.payload(), clientIp);
+    }
 
     CpuLoadMetrics cpuLoad = readCpuLoad();
     MemoryMetrics memory = readMemory();
     DiskMetrics disk = readDisk();
     NetworkMetrics network = readNetwork();
     RuntimeSample previous = runtimeSampleRef.get();
-    long now = System.currentTimeMillis();
 
     double cpuPercent = cpuLoad.cpuPercent();
     if (cpuPercent < 0 && previous != null && cpuLoad.cpuTotal() > 0 && previous.cpuTotal() > 0) {
@@ -212,20 +218,51 @@ public class BtzySvcImpl implements BtzySvc {
 
     Map<String, Object> ip = new LinkedHashMap<>();
     ip.put("public", publicIp);
-    ip.put("client", hasText(clientIp) ? clientIp : "");
+    ip.put("client", "");
     ip.put("route_src", routeSrc);
     ip.put("local", localIp);
     result.put("ip", ip);
 
-    result.put("ts", System.currentTimeMillis() / 1000L);
-    return result;
+    result.put("ts", now / 1000L);
+    statsCacheRef.set(new CachedStats(result, now + STATS_CACHE_MS));
+    return withClientIp(result, clientIp);
+  }
+
+  private Map<String, Object> withClientIp(Map<String, Object> source, String clientIp) {
+    Map<String, Object> out = new LinkedHashMap<>(source);
+    Map<String, Object> ip = new LinkedHashMap<>();
+    Object sourceIp = source.get("ip");
+    if (sourceIp instanceof Map<?, ?> sourceIpMap) {
+      sourceIpMap.forEach((key, value) -> ip.put(String.valueOf(key), value));
+    } else {
+      ip.put("public", "");
+      ip.put("route_src", "");
+      ip.put("local", "");
+    }
+    ip.put("client", hasText(clientIp) ? clientIp : "");
+    out.put("ip", ip);
+    return out;
   }
 
   private void ensureAdmin(Integer uid) {
     if (uid == null || uid <= 0) {
       throw new BtzyBizEx(401, "Unauthorized");
     }
-    if (!Objects.equals(uid, 1)) {
+    Long matched =
+      jdbcTemplate.queryForObject(
+        """
+        SELECT COUNT(*)
+        FROM qingka_wangke_user_role ur
+        INNER JOIN qingka_wangke_role r ON r.id = ur.role_id
+        WHERE ur.uid = ?
+          AND r.status = 1
+          AND r.enabled = 1
+          AND UPPER(TRIM(IFNULL(r.role_key, ''))) IN ('R_SUPER', 'SUPER')
+        """,
+        Long.class,
+        uid
+      );
+    if (matched == null || matched <= 0L) {
       throw new BtzyBizEx(403, "No permission");
     }
   }
@@ -489,7 +526,12 @@ public class BtzySvcImpl implements BtzySvc {
         return out;
       }
 
-      Long keys = redisTemplate.execute((RedisCallback<Long>) RedisConnection::dbSize);
+      Long keys = redisTemplate.execute((RedisCallback<Long>) connection -> {
+        if (connection == null || connection.serverCommands() == null) {
+          return 0L;
+        }
+        return connection.serverCommands().dbSize();
+      });
       Properties info = redisTemplate.execute((RedisCallback<Properties>) this::readRedisInfoProperties);
 
       long usedMemory = toLong(info.getProperty("used_memory"));
@@ -896,6 +938,8 @@ public class BtzySvcImpl implements BtzySvc {
   private record NetworkMetrics(String iface, long rxTotal, long txTotal, long established, long listening) {}
 
   private record RuntimeSample(long timestampMs, long rxTotal, long txTotal, long cpuTotal, long cpuIdle) {}
+
+  private record CachedStats(Map<String, Object> payload, long expireAtMs) {}
 
   private record CachedText(String value, long expireAtMs) {}
 }

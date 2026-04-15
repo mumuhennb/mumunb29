@@ -186,6 +186,16 @@ export const xtglRoutes: AppRouteRecord = {
             keepAlive: true,
             roles: ['R_SUPER', 'R_ADMIN']
           }
+        },
+        {
+          path: 'hdlq',
+          name: 'XtglHdpzHdlq',
+          component: '/grzx/hdlq/index',
+          meta: {
+            title: '活动领取',
+            keepAlive: true,
+            roles: ['R_SUPER', 'R_ADMIN']
+          }
         }
       ]
     },
@@ -266,11 +276,44 @@ export const xtglRoutes: AppRouteRecord = {
       ]
     },
     {
+      path: 'xtxx',
+      name: 'XtglXtxx',
+      component: '/xtgl/xtxx',
+      meta: {
+        title: '系统信息',
+        icon: 'ri:server-line',
+        keepAlive: true,
+        roles: ['R_SUPER', 'R_ADMIN']
+      },
+      children: [
+        {
+          path: 'btzy',
+          name: 'XtglXtxxBtzy',
+          component: '/xtgl/xtxx/btzy/index',
+          meta: {
+            title: '宝塔资源',
+            keepAlive: false,
+            roles: ['R_SUPER', 'R_ADMIN']
+          }
+        },
+        {
+          path: 'update-center',
+          name: 'XtglXtxxUpdateCenter',
+          component: '/xtgl/xtxx/update-center/index',
+          meta: {
+            title: '更新中心',
+            keepAlive: false,
+            roles: ['R_SUPER']
+          }
+        }
+      ]
+    },
+    {
       path: 'zypz',
       name: 'XtglZypz',
       component: '/xtgl/zypz',
       meta: {
-        title: '职业配置',
+        title: '质押配置',
         icon: 'ri:user-settings-line',
         keepAlive: true,
         roles: ['R_SUPER', 'R_ADMIN']
@@ -281,7 +324,7 @@ export const xtglRoutes: AppRouteRecord = {
           name: 'XtglZypzZypz',
           component: '/xtgl/zypz/zypz/index',
           meta: {
-            title: '职业配置',
+            title: '质押配置',
             keepAlive: true,
             roles: ['R_SUPER', 'R_ADMIN']
           }
@@ -291,7 +334,7 @@ export const xtglRoutes: AppRouteRecord = {
           name: 'XtglZypzZygl',
           component: '/xtgl/zypz/zygl/index',
           meta: {
-            title: '职业管理',
+            title: '质押管理',
             keepAlive: true,
             roles: ['R_SUPER', 'R_ADMIN']
           }

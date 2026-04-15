@@ -122,7 +122,7 @@ public class GztSvcImpl implements GztSvc {
         dashboard.put("class_stats_period", clsPeriod);
         dashboard.put("order_trend", trend);
         dashboard.put("abnormal_orders", toBad(gztMap.bad(all, uid, 8)));
-        dashboard.put("leaderboard", gztMap.top(all, uid, 10));
+        dashboard.put("leaderboard", maskLeaderboard(gztMap.top(all, uid, 10)));
 
         ZbVo vo = new ZbVo();
         vo.setMoney(nz(usr.getMoney()));
@@ -304,6 +304,34 @@ public class GztSvcImpl implements GztSvc {
         return out;
     }
 
+    private List<Map<String, Object>> maskLeaderboard(List<Map<String, Object>> rows) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (rows == null || rows.isEmpty()) {
+            return out;
+        }
+        for (Map<String, Object> row : rows) {
+            Map<String, Object> item = new LinkedHashMap<>(row);
+            String name = txt(item.get("name"), item.get("user"));
+            item.put("name", maskName(name));
+            out.add(item);
+        }
+        return out;
+    }
+
+    private String maskName(String raw) {
+        String value = txt(raw);
+        if (!StringUtils.hasText(value)) {
+            return "";
+        }
+        int[] cps = value.codePoints().toArray();
+        if (cps.length <= 1) {
+            return value;
+        }
+        String first = new String(cps, 0, 1);
+        String last = new String(cps, cps.length - 1, 1);
+        return first + "*" + last;
+    }
+
     private double calcProg(
             String type,
             long inviteCnt,
@@ -401,7 +429,7 @@ public class GztSvcImpl implements GztSvc {
     }
 
     private boolean isAdmin(Integer uid) {
-        return uid != null && uid == 1;
+        return gztMap.hasSuperRole(uid);
     }
 
     private int pr(String dockstatus) {

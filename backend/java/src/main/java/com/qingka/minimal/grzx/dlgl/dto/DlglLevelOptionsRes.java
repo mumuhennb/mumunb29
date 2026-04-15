@@ -10,6 +10,10 @@ public class DlglLevelOptionsRes {
   private String defaultPass;
   private Boolean admin;
   private Boolean crossRechargeEnabled;
+  private Boolean userHtkhEnabled;
+  private Boolean flatOpenAllowed;
+  private BigDecimal agentFlatOpenExtraFee;
+  private BigDecimal apiKeyOpenFee;
 
   public List<DlglLevelItem> getLevels() {
     return levels;
@@ -57,5 +61,37 @@ public class DlglLevelOptionsRes {
 
   public void setCrossRechargeEnabled(Boolean crossRechargeEnabled) {
     this.crossRechargeEnabled = crossRechargeEnabled;
+  }
+
+  public Boolean getUserHtkhEnabled() {
+    return userHtkhEnabled;
+  }
+
+  public void setUserHtkhEnabled(Boolean userHtkhEnabled) {
+    this.userHtkhEnabled = userHtkhEnabled;
+  }
+
+  public Boolean getFlatOpenAllowed() {
+    return flatOpenAllowed;
+  }
+
+  public void setFlatOpenAllowed(Boolean flatOpenAllowed) {
+    this.flatOpenAllowed = flatOpenAllowed;
+  }
+
+  public BigDecimal getAgentFlatOpenExtraFee() {
+    return agentFlatOpenExtraFee;
+  }
+
+  public void setAgentFlatOpenExtraFee(BigDecimal agentFlatOpenExtraFee) {
+    this.agentFlatOpenExtraFee = agentFlatOpenExtraFee;
+  }
+
+  public BigDecimal getApiKeyOpenFee() {
+    return apiKeyOpenFee;
+  }
+
+  public void setApiKeyOpenFee(BigDecimal apiKeyOpenFee) {
+    this.apiKeyOpenFee = apiKeyOpenFee;
   }
 }

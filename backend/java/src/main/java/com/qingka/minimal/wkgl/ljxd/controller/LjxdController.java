@@ -50,6 +50,27 @@ public class LjxdController {
     return orderService.getClassListForBatch(uid);
   }
 
+  @PostMapping("/getclass_common")
+  public LegacyResult getCommonClassList(
+    @RequestBody(required = false) java.util.Map<String, Object> payload,
+    HttpServletRequest request
+  ) {
+    Integer uid = resolveUid(request);
+    if (uid == null) return unauthorized();
+    Integer limit = null;
+    if (payload != null) {
+      Object raw = payload.get("limit");
+      if (raw != null) {
+        try {
+          limit = Integer.parseInt(String.valueOf(raw));
+        } catch (Exception ignored) {
+          limit = null;
+        }
+      }
+    }
+    return orderService.getCommonClassList(uid, limit);
+  }
+
   @PostMapping("/favorite/list")
   public LegacyResult getFavoriteCidList(HttpServletRequest request) {
     Integer uid = resolveUid(request);

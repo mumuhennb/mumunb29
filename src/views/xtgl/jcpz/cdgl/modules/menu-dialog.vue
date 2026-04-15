@@ -37,9 +37,10 @@
             filterable
             allow-create
             default-first-option
+            @change="handleIconChange"
             placeholder="选择或输入图标，如 ri:menu-line"
           >
-            <ElOption v-for="icon in quickIconOptions" :key="icon" :label="icon" :value="icon">
+            <ElOption v-for="icon in selectIconOptions" :key="icon" :label="icon" :value="icon">
               <div class="flex items-center gap-2">
                 <ArtSvgIcon :icon="icon" class="text-base" />
                 <span>{{ icon }}</span>
@@ -47,9 +48,14 @@
             </ElOption>
           </ElSelect>
 
-          <ElPopover v-model:visible="iconPickerVisible" placement="bottom-end" :width="540" trigger="click">
+          <ElPopover
+            v-model:visible="iconPickerVisible"
+            placement="bottom-end"
+            :width="540"
+            trigger="click"
+          >
             <template #reference>
-              <ElButton>选图标</ElButton>
+              <ElButton>选择图标</ElButton>
             </template>
             <div class="icon-picker-panel">
               <div class="icon-picker-toolbar">
@@ -59,10 +65,12 @@
                   placeholder="搜索图标，例如 menu / user / line"
                 />
                 <ElSelect v-model="iconCategory" class="icon-picker-category">
-                  <ElOption label="全部" value="all" />
-                  <ElOption label="Remix Icon" value="ri" />
-                  <ElOption label="Line MD" value="line-md" />
-                  <ElOption label="Spinners" value="svg-spinners" />
+                  <ElOption
+                    v-for="option in iconCategoryOptions"
+                    :key="option.value"
+                    :label="option.label"
+                    :value="option.value"
+                  />
                 </ElSelect>
               </div>
               <div class="icon-picker-grid">
@@ -82,9 +90,14 @@
                     <ArtSvgIcon :icon="icon" class="text-lg" />
                   </button>
                 </ElTooltip>
+                <div v-if="filteredPickerIcons.length === 0" class="icon-picker-empty"
+                  >未找到匹配图标</div
+                >
               </div>
               <div class="icon-picker-actions">
-                <span class="text-xs text-g-500">共 {{ filteredPickerIcons.length }} 个图标</span>
+                <span class="text-xs text-g-500">
+                  {{ filteredPickerIcons.length }} / {{ allPickerIcons.length }} icons
+                </span>
                 <ElButton text @click="clearIcon">清空</ElButton>
               </div>
             </div>
@@ -116,6 +129,7 @@
   import ArtForm from '@/components/core/forms/art-form/index.vue'
   import { useWindowSize } from '@vueuse/core'
   import { formatMenuTitle } from '@/utils/router'
+  import { ICON_CATEGORY_OPTIONS, ICON_GROUPS, QUICK_ICONS } from './icon-options'
 
   const { width } = useWindowSize()
 
@@ -233,103 +247,60 @@
     moduleLabel: [{ required: true, message: '请输入模块标识', trigger: 'blur' }]
   })
 
-  const quickIconOptions = [
-    'ri:menu-line',
-    'ri:home-smile-2-line',
-    'ri:settings-3-line',
-    'ri:user-3-line',
-    'ri:user-settings-line',
-    'ri:book-2-line',
-    'ri:apps-2-line',
-    'ri:dashboard-line',
-    'ri:price-tag-3-line',
-    'ri:file-list-3-line',
-    'ri:table-3',
-    'ri:bar-chart-box-line',
-    'ri:notification-3-line',
-    'ri:shield-check-line',
-    'ri:tools-line',
-    'ri:shopping-cart-2-line'
-  ]
-
-  const pickerIconGroups = {
-    ri: [
-      'ri:menu-line',
-      'ri:home-smile-2-line',
-      'ri:settings-3-line',
-      'ri:user-3-line',
-      'ri:user-settings-line',
-      'ri:book-2-line',
-      'ri:apps-2-line',
-      'ri:dashboard-line',
-      'ri:price-tag-3-line',
-      'ri:file-list-3-line',
-      'ri:table-3',
-      'ri:bar-chart-box-line',
-      'ri:notification-3-line',
-      'ri:shield-check-line',
-      'ri:tools-line',
-      'ri:shopping-cart-2-line',
-      'ri:global-line',
-      'ri:server-line',
-      'ri:wallet-3-line',
-      'ri:line-chart-line',
-      'ri:links-line',
-      'ri:calendar-event-line',
-      'ri:question-answer-line',
-      'ri:file-edit-line',
-      'ri:toggle-line',
-      'ri:database-2-line',
-      'ri:key-2-line',
-      'ri:lock-password-line',
-      'ri:archive-line',
-      'ri:cloud-line'
-    ],
-    'line-md': [
-      'line-md:phone-call-twotone-loop',
-      'line-md:switch-off',
-      'line-md:sun-rising-filled-loop',
-      'line-md:volume-high-filled',
-      'line-md:github-twotone',
-      'line-md:telegram',
-      'line-md:reddit-loop',
-      'line-md:coffee-half-empty-filled-loop'
-    ],
-    'svg-spinners': [
-      'svg-spinners:3-dots-fade',
-      'svg-spinners:3-dots-bounce',
-      'svg-spinners:3-dots-move',
-      'svg-spinners:3-dots-rotate',
-      'svg-spinners:blocks-shuffle-2',
-      'svg-spinners:clock',
-      'svg-spinners:tadpole',
-      'svg-spinners:blocks-wave'
-    ]
-  } as const
-
+  type IconPrefix = keyof typeof ICON_GROUPS
   const iconPickerVisible = ref(false)
   const iconKeyword = ref('')
-  const iconCategory = ref<'all' | keyof typeof pickerIconGroups>('all')
+  const iconCategory = ref<'all' | IconPrefix>('all')
+  const iconCategoryOptions = ICON_CATEGORY_OPTIONS
 
-  const filteredPickerIcons = computed(() => {
-    const pool =
-      iconCategory.value === 'all'
-        ? Object.values(pickerIconGroups).flat()
-        : pickerIconGroups[iconCategory.value]
+  const normalizeIconValue = (value?: string): string => {
+    const normalized = String(value || '')
+      .trim()
+      .replace(/\s+/g, '')
+      .toLowerCase()
+    if (!normalized) return ''
+    if (normalized.includes(':')) return normalized
+
+    const fallbackPrefix = iconCategory.value === 'all' ? 'ri' : iconCategory.value
+    return `${fallbackPrefix}:${normalized}`
+  }
+
+  const allPickerIcons = computed<string[]>(() => Object.values(ICON_GROUPS).flat() as string[])
+
+  const currentCategoryIcons = computed<string[]>(() => {
+    if (iconCategory.value === 'all') {
+      return allPickerIcons.value
+    }
+    return [...ICON_GROUPS[iconCategory.value]]
+  })
+
+  const filteredPickerIcons = computed<string[]>(() => {
+    const pool = currentCategoryIcons.value
     const keyword = iconKeyword.value.trim().toLowerCase()
     if (!keyword) return pool
     return pool.filter((icon) => icon.toLowerCase().includes(keyword))
   })
 
+  const selectIconOptions = computed<string[]>(() => {
+    const merged = [normalizeIconValue(form.icon), ...QUICK_ICONS, ...currentCategoryIcons.value]
+    return Array.from(new Set(merged.filter((icon) => !!icon)))
+  })
+
+  const handleIconChange = (value?: string): void => {
+    form.icon = normalizeIconValue(value)
+  }
+
   const selectIcon = (icon: string): void => {
-    form.icon = icon
+    form.icon = normalizeIconValue(icon)
   }
 
   const clearIcon = (): void => {
     form.icon = ''
   }
 
-  const showPermissionTypeOption = computed(() => props.type === 'button' || props.type === 'module')
+  const showPermissionTypeOption = computed(
+    () => props.type === 'button' || props.type === 'module'
+  )
   const isButtonType = computed(() => form.menuType === 'button')
   const isModuleType = computed(() => form.menuType === 'module')
 
@@ -340,7 +311,6 @@
       if (!item?.value) return
       roleMap.set(item.value, item.label || item.value)
     })
-
     ;(form.roles || []).forEach((roleCode) => {
       if (!roleCode) return
       if (!roleMap.has(roleCode)) {
@@ -380,21 +350,36 @@
             placeholder: '一级菜单请选择“无（一级）”'
           }
         },
-        { label: '菜单名称', key: 'name', type: 'input', props: { placeholder: '请输入菜单名称' } },
+        {
+          label: '菜单名称',
+          key: 'name',
+          type: 'input',
+          props: { placeholder: '请输入菜单名称' }
+        },
         {
           label: '路由地址',
           key: 'path',
           type: 'input',
           props: { placeholder: '如：/system/menu' }
         },
-        { label: '权限标识', key: 'label', type: 'input', props: { placeholder: '如：Menus' } },
+        {
+          label: '权限标识',
+          key: 'label',
+          type: 'input',
+          props: { placeholder: '如：Menus' }
+        },
         {
           label: '组件路径',
           key: 'component',
           type: 'input',
           props: { placeholder: '如：/system/menu（目录可留空）' }
         },
-        { label: '图标', key: 'icon', type: 'input', props: { placeholder: '如：ri:menu-line' } },
+        {
+          label: '图标',
+          key: 'icon',
+          type: 'input',
+          props: { placeholder: '如：ri:menu-line' }
+        },
         {
           label: '角色权限',
           key: 'roles',
@@ -529,7 +514,7 @@
       form.path = row.path || ''
       form.label = row.name || ''
       form.component = row.component || ''
-      form.icon = row.meta?.icon || ''
+      form.icon = normalizeIconValue(row.meta?.icon || '')
       form.sort = row.meta?.sort || row.sort || 1
       form.keepAlive = row.meta?.keepAlive ?? false
       form.isHide = row.meta?.isHide ?? false
@@ -565,6 +550,7 @@
 
     try {
       await formRef.value.validate()
+      form.icon = normalizeIconValue(form.icon)
       emit('submit', { ...form })
     } catch {
       ElMessage.error('表单校验失败，请检查输入')
@@ -643,6 +629,16 @@
     grid-template-columns: repeat(8, minmax(0, 1fr));
     gap: 8px;
     padding-right: 2px;
+  }
+
+  .icon-picker-empty {
+    grid-column: 1 / -1;
+    height: 72px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--el-text-color-secondary);
+    font-size: 12px;
   }
 
   .icon-picker-item {

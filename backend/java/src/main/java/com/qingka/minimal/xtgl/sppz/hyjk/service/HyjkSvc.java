@@ -12,6 +12,12 @@ public interface HyjkSvc {
 
   void saveConfig(Integer currentUid, Map<String, Object> payload);
 
+  void saveBaseConfig(Integer currentUid, Map<String, Object> payload);
+
+  void saveSourcesConfig(Integer currentUid, Map<String, Object> payload);
+
+  void saveRulesConfig(Integer currentUid, Map<String, Object> payload);
+
   void clearAllConfig(Integer currentUid);
 
   Map<String, Object> getLogs(Integer currentUid, int page, int pageSize, String field, String kw);
@@ -23,6 +29,8 @@ public interface HyjkSvc {
   Map<String, Object> getShowdocScanStatus(Integer currentUid, String qrscene);
 
   Map<String, Object> executePrefixReplace(Integer currentUid);
+
+  Map<String, Object> previewPrefixReplaceImpact(Integer currentUid);
 
   Map<String, Object> applyAddPrefixPreview(Integer currentUid, String name, String fenleiId);
 }

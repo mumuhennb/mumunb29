@@ -1,9 +1,10 @@
 <template>
-  <div class="wdjg-page">
+  <div class="grzx-wdjg-page art-full-height">
     <ArtSearchBar
       v-show="showSearchBar"
-      v-model="queryForm"
+      v-model="searchFormState"
       :items="searchItems"
+      :span="6"
       :is-expand="false"
       :show-expand="true"
       :show-reset="true"
@@ -12,29 +13,41 @@
       @reset="handleReset"
     />
 
-    <ElCard
-      class="art-table-card wdjg-table-card"
-      shadow="never"
-      :style="{ marginTop: showSearchBar ? '12px' : '0' }"
-    >
+    <ElCard class="art-table-card table-card" shadow="never">
+      <template #header>
+        <div class="table-header">
+          <h3 class="table-title">我的价格</h3>
+          <ElSpace wrap>
+            <ElTag type="info" effect="light">总数 {{ pagination.total }}</ElTag>
+            <ElTag type="success" effect="light">上架 {{ onlineCount }}</ElTag>
+            <ElTag type="danger" effect="light">下架 {{ offlineCount }}</ElTag>
+          </ElSpace>
+        </div>
+      </template>
+
       <ArtTableHeader
         v-model:columns="columnChecks"
         v-model:showSearchBar="showSearchBar"
         :loading="loading"
         layout="search,refresh,size,fullscreen,columns,settings"
-        fullClass="wdjg-table-card"
-        @refresh="handleRefresh"
-      />
+        fullClass="table-card"
+        @refresh="refreshData"
+      >
+        <template #left>
+          <ElSpace wrap>
+            <ElButton plain @click="copyCurrentPage">复制当前页</ElButton>
+          </ElSpace>
+        </template>
+      </ArtTableHeader>
 
       <ArtTable
-        row-key="cid"
+        :row-key="rowKey"
         :loading="loading"
-        :data="list"
-        :columns="tableColumns"
+        :data="data"
+        :columns="columns"
         :pagination="pagination"
-        :pagination-options="paginationOptions"
         empty-text="暂无我的价格数据"
-        empty-height="340px"
+        empty-height="320px"
         @pagination:size-change="handleSizeChange"
         @pagination:current-change="handleCurrentChange"
       >
@@ -43,26 +56,26 @@
         </template>
 
         <template #content="{ row }">
-          <div class="desc-cell">
-            <div class="desc-text" :class="{ expanded: isContentExpanded(row) }">
-              {{ row.content || '-' }}
-            </div>
-            <ElButton
+          <div class="content-cell">
+            <span class="content-text">{{ row.content || '-' }}</span>
+            <ElPopover
               v-if="row.content"
-              type="primary"
-              link
-              class="desc-toggle"
-              :aria-label="isContentExpanded(row) ? '收起说明' : '展开说明'"
-              @click.stop="toggleContent(row)"
+              placement="left-start"
+              :width="360"
+              trigger="hover"
+              popper-class="wdjg-content-popper"
             >
-              <ElIcon><component :is="isContentExpanded(row) ? ArrowUp : ArrowDown" /></ElIcon>
-            </ElButton>
+              <template #reference>
+                <ElButton type="primary" link class="content-detail-btn">详情</ElButton>
+              </template>
+              <div class="content-popover">{{ row.content }}</div>
+            </ElPopover>
           </div>
         </template>
 
         <template #status="{ row }">
-          <ElTag :type="Number(row.status) === 1 ? 'success' : 'danger'" effect="light">
-            {{ Number(row.status) === 1 ? '上架' : '下架' }}
+          <ElTag :type="resolveStatusTag(row.status)" effect="light">
+            {{ resolveStatusText(row) }}
           </ElTag>
         </template>
 
@@ -79,125 +92,199 @@
 </template>
 
 <script setup lang="ts">
-  import { ArrowDown, ArrowUp } from '@element-plus/icons-vue'
-  import { computed, onMounted, reactive, ref } from 'vue'
+  import { computed, onMounted, ref } from 'vue'
   import { ElMessage } from 'element-plus'
-  import type { ColumnOption } from '@/types/component'
+  import { useTable } from '@/hooks/core/useTable'
   import type { SearchFormItem } from '@/components/core/forms/art-search-bar/index.vue'
   import {
     fetchWdjgFenleiOptions,
     fetchWdjgPage,
     type WdjgFenleiOption,
+    type WdjgPageData,
     type WdjgRow
   } from '@/api/grzx/wdjg'
 
   defineOptions({ name: 'GrzxWdjg' })
 
-  const loading = ref(false)
   const showSearchBar = ref(false)
-  const list = ref<WdjgRow[]>([])
   const fenleiOptions = ref<WdjgFenleiOption[]>([])
-  const expandedContentMap = ref<Record<string, boolean>>({})
 
-  const queryForm = ref({
+  const createDefaultSearchForm = () => ({
     fenleiId: '',
     name: '',
     status: ''
   })
 
-  const pagination = reactive({
-    current: 1,
-    size: 10,
-    total: 0
-  })
-
-  const paginationOptions = {
-    align: 'center' as const,
-    pageSizes: [10, 20, 30, 50, 100]
-  }
+  const searchFormState = ref(createDefaultSearchForm())
 
   const searchItems = computed<SearchFormItem[]>(() => [
     {
-      label: '分类名称',
       key: 'fenleiId',
+      label: '分类',
       type: 'select',
+      options: [
+        { label: '全部分类', value: '' },
+        ...fenleiOptions.value.map((item) => ({
+          label: item.name,
+          value: item.id
+        }))
+      ],
       props: {
         clearable: true,
         filterable: true,
-        placeholder: '全部分类',
-        options: [
-          { label: '全部分类', value: '' },
-          ...fenleiOptions.value.map((item) => ({
-            label: item.name,
-            value: item.id
-          }))
-        ]
+        placeholder: '请选择分类'
       }
     },
     {
-      label: '平台名称',
       key: 'name',
+      label: '平台名称',
       type: 'input',
-      placeholder: '请输入平台名称关键字',
-      clearable: true
+      props: {
+        placeholder: '请输入平台名称关键字',
+        clearable: true
+      }
     },
     {
-      label: '上架状态',
       key: 'status',
+      label: '上架状态',
       type: 'select',
+      options: [
+        { label: '全部状态', value: '' },
+        { label: '上架', value: '1' },
+        { label: '下架', value: '0' }
+      ],
       props: {
         clearable: true,
-        placeholder: '全部状态',
-        options: [
-          { label: '全部状态', value: '' },
-          { label: '上架', value: '1' },
-          { label: '下架', value: '0' }
-        ]
+        placeholder: '请选择上架状态'
       }
     }
   ])
 
-  const columnChecks = ref<ColumnOption<WdjgRow>[]>([
-    { prop: 'sort', label: '排序', width: 80, align: 'center' },
-    { prop: 'cid', label: '对接CID', width: 104, align: 'center' },
-    { prop: 'fenlei', label: '分类ID', width: 90, align: 'center' },
-    {
-      prop: 'fenlei_name',
-      label: '分类名称',
-      minWidth: 130,
-      useSlot: true,
-      align: 'center',
-      slotName: 'fenlei_name'
+  const {
+    columns,
+    columnChecks,
+    data,
+    loading,
+    pagination,
+    getData,
+    searchParams,
+    resetSearchParams,
+    handleSizeChange,
+    handleCurrentChange,
+    refreshData
+  } = useTable({
+    core: {
+      apiFn: (params: {
+        current: number
+        size: number
+        fenleiId?: string
+        name?: string
+        status?: string
+      }) =>
+        fetchWdjgPage({
+          page: params.current,
+          limit: params.size,
+          pageSize: params.size,
+          fenleiId: normalizeQueryValue(params.fenleiId),
+          name: normalizeQueryValue(params.name),
+          status: normalizeQueryValue(params.status)
+        }) as Promise<WdjgPageData & Api.Common.PaginatedResponse<WdjgRow>>,
+      apiParams: {
+        current: 1,
+        size: 10,
+        fenleiId: '',
+        name: '',
+        status: ''
+      },
+      columnsFactory: () => [
+        { type: 'globalIndex', label: '序号', width: 70, align: 'center', headerAlign: 'center' },
+        { prop: 'cid', label: '对接CID', width: 100, align: 'center', headerAlign: 'center' },
+        { prop: 'fenlei', label: '分类ID', width: 100, align: 'center', headerAlign: 'center' },
+        {
+          prop: 'fenlei_name',
+          label: '分类名称',
+          minWidth: 130,
+          align: 'center',
+          headerAlign: 'center',
+          useSlot: true,
+          slotName: 'fenlei_name'
+        },
+        {
+          prop: 'name',
+          label: '平台名称',
+          minWidth: 180,
+          showOverflowTooltip: true
+        },
+        {
+          prop: 'content',
+          label: '平台说明',
+          minWidth: 280,
+          useSlot: true,
+          slotName: 'content'
+        },
+        {
+          prop: 'status',
+          label: '上架状态',
+          width: 110,
+          align: 'center',
+          headerAlign: 'center',
+          useSlot: true
+        },
+        {
+          prop: 'top_price',
+          label: '顶级价格',
+          width: 110,
+          align: 'center',
+          headerAlign: 'center',
+          useSlot: true
+        },
+        {
+          prop: 'user_price',
+          label: '我的价格',
+          width: 110,
+          align: 'center',
+          headerAlign: 'center',
+          useSlot: true
+        },
+        {
+          prop: 'addtime',
+          label: '上架时间',
+          width: 170,
+          align: 'center',
+          headerAlign: 'center'
+        }
+      ]
     },
-    { prop: 'name', label: '平台名称', minWidth: 180, showOverflowTooltip: true },
-    { prop: 'content', label: '平台说明', minWidth: 260, useSlot: true, slotName: 'content' },
-    { prop: 'status', label: '上架状态', width: 104, useSlot: true, align: 'center' },
-    { prop: 'top_price', label: '顶级价格', width: 110, useSlot: true, align: 'center' },
-    { prop: 'user_price', label: '我的价格', width: 110, useSlot: true, align: 'center' },
-    { prop: 'addtime', label: '上架时间', width: 172, align: 'center' }
-  ])
+    transform: {
+      responseAdapter: (response) => ({
+        records: Array.isArray(response?.data) ? response.data : [],
+        total: Number(response?.count || 0),
+        current: Number(response?.page || 1),
+        size: Number(response?.limit || 10)
+      })
+    }
+  })
 
-  const tableColumns = computed(() =>
-    columnChecks.value.filter((column) => {
-      const visible = column.visible ?? column.checked
-      return visible !== false
-    })
+  const onlineCount = computed(
+    () => data.value.filter((row) => Number(row.status) === 1 || row.status_text === '上架').length
   )
+  const offlineCount = computed(() => Math.max(data.value.length - onlineCount.value, 0))
+
+  function normalizeQueryValue(value: unknown) {
+    return value == null ? '' : String(value).trim()
+  }
 
   function rowKey(row: WdjgRow) {
     return `${row.cid}-${row.sort}-${row.fenlei}`
   }
 
-  function isContentExpanded(row: WdjgRow) {
-    return !!expandedContentMap.value[rowKey(row)]
+  function resolveStatusTag(status: WdjgRow['status']) {
+    return Number(status) === 1 ? 'success' : 'danger'
   }
 
-  function toggleContent(row: WdjgRow) {
-    const key = rowKey(row)
-    expandedContentMap.value = {
-      ...expandedContentMap.value,
-      [key]: !expandedContentMap.value[key]
-    }
+  function resolveStatusText(row: WdjgRow) {
+    if (row.status_text) return row.status_text
+    return Number(row.status) === 1 ? '上架' : '下架'
   }
 
   function formatMoney(value: unknown) {
@@ -206,126 +293,133 @@
     return num.toFixed(2)
   }
 
-  function normalizeQueryValue(value: unknown) {
-    return value == null ? '' : String(value).trim()
-  }
-
   async function loadFenleiOptions() {
     try {
-      fenleiOptions.value = (await fetchWdjgFenleiOptions()) || []
+      const result = await fetchWdjgFenleiOptions()
+      fenleiOptions.value = Array.isArray(result) ? result : []
     } catch (error: any) {
       fenleiOptions.value = []
       ElMessage.error(String(error?.message || '加载分类失败'))
     }
   }
 
-  async function loadList() {
-    loading.value = true
-    try {
-      const res = await fetchWdjgPage({
-        page: pagination.current,
-        limit: pagination.size,
-        pageSize: pagination.size,
-        fenleiId: normalizeQueryValue(queryForm.value.fenleiId),
-        name: normalizeQueryValue(queryForm.value.name),
-        status: normalizeQueryValue(queryForm.value.status)
-      })
+  const copyWithFallback = async (text: string) => {
+    if (navigator?.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+      return
+    }
+    const textarea = document.createElement('textarea')
+    textarea.value = text
+    textarea.style.position = 'fixed'
+    textarea.style.left = '-9999px'
+    document.body.appendChild(textarea)
+    textarea.select()
+    document.execCommand('copy')
+    document.body.removeChild(textarea)
+  }
 
-      pagination.total = Number(res.count || 0)
-      pagination.current = Number(res.page || pagination.current)
-      pagination.size = Number(res.limit || pagination.size)
-      list.value = Array.isArray(res.data) ? res.data : []
-      expandedContentMap.value = {}
-    } catch (error: any) {
-      list.value = []
-      pagination.total = 0
-      ElMessage.error(String(error?.message || '加载我的价格失败'))
-    } finally {
-      loading.value = false
+  const copyCurrentPage = async () => {
+    if (!data.value.length) {
+      ElMessage.warning('当前页没有可复制的数据')
+      return
+    }
+    const header = ['分类', '平台', '状态', '顶级价格', '我的价格', '上架时间']
+    const rows = data.value.map((row) => [
+      String(row.fenlei_name || row.fenlei || '-'),
+      String(row.name || '-'),
+      resolveStatusText(row),
+      formatMoney(row.top_price),
+      formatMoney(row.user_price),
+      String(row.addtime || '-')
+    ])
+    const text = [header, ...rows].map((line) => line.join('\t')).join('\n')
+    try {
+      await copyWithFallback(text)
+      ElMessage.success(`已复制当前页 ${rows.length} 条记录`)
+    } catch {
+      ElMessage.error('复制失败，请重试')
     }
   }
 
-  async function handleSearch() {
-    pagination.current = 1
-    await loadList()
+  const handleSearch = () => {
+    Object.assign(searchParams, {
+      fenleiId: normalizeQueryValue(searchFormState.value.fenleiId),
+      name: normalizeQueryValue(searchFormState.value.name),
+      status: normalizeQueryValue(searchFormState.value.status)
+    })
+    getData()
   }
 
-  async function handleReset() {
-    queryForm.value.fenleiId = ''
-    queryForm.value.name = ''
-    queryForm.value.status = ''
-    pagination.current = 1
-    await loadList()
+  const handleReset = () => {
+    searchFormState.value = createDefaultSearchForm()
+    resetSearchParams()
   }
 
-  async function handleRefresh() {
-    await loadList()
-  }
-
-  async function handleSizeChange(size: number) {
-    pagination.size = size
-    pagination.current = 1
-    await loadList()
-  }
-
-  async function handleCurrentChange(page: number) {
-    pagination.current = page
-    await loadList()
-  }
-
-  onMounted(async () => {
-    await loadFenleiOptions()
-    await loadList()
+  onMounted(() => {
+    loadFenleiOptions()
   })
 </script>
 
 <style scoped lang="scss">
-  .wdjg-page {
+  .grzx-wdjg-page {
     display: flex;
     flex-direction: column;
+    gap: 12px;
+    min-height: 0;
     padding-bottom: 8px;
   }
 
-  .wdjg-table-card {
+  .table-card {
+    min-height: 0;
+    border-radius: 12px;
+
     :deep(.el-card__body) {
-      padding-top: 4px;
-    }
-
-    :deep(#art-table-header) {
-      margin-bottom: 0;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
     }
   }
 
-  .desc-cell {
+  .table-header {
     display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    width: 100%;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
   }
 
-  .desc-text {
-    display: -webkit-box;
+  .table-title {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+
+  .content-cell {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .content-text {
     flex: 1;
     overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     color: var(--el-text-color-regular);
-    word-break: break-all;
-    line-height: 1.6;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
   }
 
-  .desc-text.expanded {
-    display: block;
-    -webkit-line-clamp: unset;
-  }
-
-  .desc-toggle {
-    flex: 0 0 auto;
-    width: 24px;
-    min-width: 24px;
-    height: 24px;
-    margin-top: 2px;
+  .content-detail-btn {
     padding: 0;
+  }
+
+  .content-popover {
+    max-height: 260px;
+    overflow-y: auto;
+    color: var(--el-text-color-regular);
+    line-height: 1.65;
+    white-space: pre-wrap;
+    word-break: break-word;
   }
 
   .price-top {
@@ -336,5 +430,20 @@
   .price-user {
     color: #179c63;
     font-weight: 700;
+  }
+
+  @media (max-width: 768px) {
+    .grzx-wdjg-page {
+      gap: 10px;
+    }
+
+    .table-header {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+
+    .table-title {
+      font-size: 16px;
+    }
   }
 </style>

@@ -45,6 +45,30 @@ public class DzswMap {
         return count != null && count > 0;
     }
 
+    public boolean isManager(Integer uid) {
+        if (uid == null || uid <= 0) {
+            return false;
+        }
+        try {
+            Long count = jdbcTemplate.queryForObject(
+                    """
+                    select count(1)
+                    from qingka_wangke_user_role ur
+                    join qingka_wangke_role r on r.id = ur.role_id
+                    where ur.uid = ?
+                      and r.status = 1
+                      and r.enabled = 1
+                      and upper(ifnull(r.role_key, '')) in ('R_SUPER', 'R_ADMIN', 'SUPER', 'ADMIN')
+                    """,
+                    Long.class,
+                    uid
+            );
+            return count != null && count > 0;
+        } catch (Exception ignore) {
+            return false;
+        }
+    }
+
     public Map<String, Object> selectOrderAgg(
             boolean all,
             Integer uid,
@@ -62,6 +86,7 @@ public class DzswMap {
                   count(*) as total_orders,
                   sum(case when ifnull(o.dockstatus, '0') = '1' then 1 else 0 end) as completed_orders,
                   sum(case when ifnull(o.dockstatus, '0') = '0' then 1 else 0 end) as pending_orders,
+                  sum(case when ifnull(o.dockstatus, '0') in ('2', '4') or ifnull(o.status, '') like '%失败%' then 1 else 0 end) as failed_orders,
                   sum(cast(ifnull(nullif(o.fees, ''), '0') as decimal(18,2))) as total_fee,
                   sum(case when ifnull(o.dockstatus, '0') = '1' then cast(ifnull(nullif(o.fees, ''), '0') as decimal(18,2)) else 0 end) as completed_fee,
                   sum(case when __ORD_TIME__ >= ? and __ORD_TIME__ < ? then cast(ifnull(nullif(o.fees, ''), '0') as decimal(18,2)) else 0 end) as today_fee,
@@ -98,6 +123,20 @@ public class DzswMap {
                 where __ORD_TIME__ is not null
                 """.replace("__ORD_TIME__", ORD_TIME).replace("__PRODUCT_NAME__", PRODUCT_NAME_EXPR));
         List<Object> args = new ArrayList<>();
+        appendUidFilter(sql, args, all, uid, "o");
+        return toInt(firstRow(sql.toString(), args).get("c"));
+    }
+
+    public int selectTotalProductsInRange(boolean all, Integer uid, String start, String end) {
+        StringBuilder sql = new StringBuilder("""
+                select count(distinct __PRODUCT_NAME__) as c
+                from qingka_wangke_order o
+                where __ORD_TIME__ >= ?
+                  and __ORD_TIME__ < ?
+                """.replace("__ORD_TIME__", ORD_TIME).replace("__PRODUCT_NAME__", PRODUCT_NAME_EXPR));
+        List<Object> args = new ArrayList<>();
+        args.add(start);
+        args.add(end);
         appendUidFilter(sql, args, all, uid, "o");
         return toInt(firstRow(sql.toString(), args).get("c"));
     }
@@ -195,6 +234,24 @@ public class DzswMap {
         return firstRow(sql.toString(), args);
     }
 
+    public Map<String, Object> selectStatusStats(boolean all, Integer uid, String start, String end) {
+        StringBuilder sql = new StringBuilder("""
+                select
+                  count(*) as total,
+                  sum(case when ifnull(o.dockstatus, '0') = '1' then 1 else 0 end) as completed,
+                  sum(case when ifnull(o.dockstatus, '0') = '0' then 1 else 0 end) as pending,
+                  sum(case when ifnull(o.dockstatus, '0') in ('2', '4') or ifnull(o.status, '') like '%失败%' then 1 else 0 end) as failed
+                from qingka_wangke_order o
+                where __ORD_TIME__ >= ?
+                  and __ORD_TIME__ < ?
+                """.replace("__ORD_TIME__", ORD_TIME));
+        List<Object> args = new ArrayList<>();
+        args.add(start);
+        args.add(end);
+        appendUidFilter(sql, args, all, uid, "o");
+        return firstRow(sql.toString(), args);
+    }
+
     public List<Map<String, Object>> selectHotCommodity(boolean all, Integer uid, String start, String end, int limit) {
         StringBuilder sql = new StringBuilder("""
                 select
@@ -231,6 +288,44 @@ public class DzswMap {
         args.add(end);
         appendUidFilter(sql, args, all, uid, "o");
         sql.append(" group by mm order by mm asc ");
+        return jdbcTemplate.queryForList(sql.toString(), args.toArray());
+    }
+
+    public List<Map<String, Object>> selectAnnualFeeCompare(boolean all, Integer uid, String start, String end) {
+        StringBuilder sql = new StringBuilder("""
+                select
+                  month(__ORD_TIME__) as mm,
+                  sum(cast(ifnull(nullif(o.fees, ''), '0') as decimal(18,2))) as total_fee,
+                  sum(case when ifnull(o.dockstatus, '0') = '1'
+                           then cast(ifnull(nullif(o.fees, ''), '0') as decimal(18,2))
+                           else 0 end) as completed_fee
+                from qingka_wangke_order o
+                where __ORD_TIME__ >= ?
+                  and __ORD_TIME__ < ?
+                """.replace("__ORD_TIME__", ORD_TIME));
+        List<Object> args = new ArrayList<>();
+        args.add(start);
+        args.add(end);
+        appendUidFilter(sql, args, all, uid, "o");
+        sql.append(" group by mm order by mm asc ");
+        return jdbcTemplate.queryForList(sql.toString(), args.toArray());
+    }
+
+    public List<Map<String, Object>> selectDailyCompletionSeries(boolean all, Integer uid, String start, String end) {
+        StringBuilder sql = new StringBuilder("""
+                select
+                  day(__ORD_TIME__) as dd,
+                  count(*) as total,
+                  sum(case when ifnull(o.dockstatus, '0') = '1' then 1 else 0 end) as completed
+                from qingka_wangke_order o
+                where __ORD_TIME__ >= ?
+                  and __ORD_TIME__ < ?
+                """.replace("__ORD_TIME__", ORD_TIME));
+        List<Object> args = new ArrayList<>();
+        args.add(start);
+        args.add(end);
+        appendUidFilter(sql, args, all, uid, "o");
+        sql.append(" group by dd order by dd asc ");
         return jdbcTemplate.queryForList(sql.toString(), args.toArray());
     }
 

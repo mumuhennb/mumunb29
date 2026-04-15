@@ -487,7 +487,7 @@
 
   const page = reactive({
     current: 1,
-    size: 100
+    size: 10
   })
   const CREATE_CATE_SENTINEL = '__create_fenlei__'
 
@@ -495,7 +495,7 @@
     isMobile.value ? 'prev, pager, next' : 'prev, pager, next, jumper, ->, total, sizes'
   )
   const pageSizes = computed(() =>
-    isMobile.value ? [30, 50, 100, 200] : [50, 100, 200, 500, 1000]
+    isMobile.value ? [10, 20, 30, 50, 100] : [10, 20, 50, 100, 200, 500, 1000]
   )
   const goodsTableRef = ref<TableInstance>()
   const selectedCidSet = ref<Set<string>>(new Set())
@@ -588,7 +588,7 @@
 
   onMounted(async () => {
     window.addEventListener('resize', onResize, { passive: true })
-    page.size = isMobile.value ? 30 : 100
+    page.size = 10
     startTaskPolling()
     await Promise.all([loadHuoyuan(), loadFenlei()])
   })
@@ -616,7 +616,7 @@
     () => isMobile.value,
     () => {
       if (!pageSizes.value.includes(page.size)) {
-        page.size = isMobile.value ? 30 : 100
+        page.size = 10
         page.current = 1
       }
     }
@@ -1002,14 +1002,14 @@
         interfaceType: interfaceType.value,
         list: cids
       })
-      const html = [
-        `本次勾选：<b>${preview.selectedCount}</b>`,
-        `可新增：<b style="color:#16b777">${preview.willAddCount}</b>`,
-        `已存在：<b>${preview.existsCount}</b>`,
-        `上游缺失：<b>${preview.missingCount}</b>`
+      const previewLines = [
+        `本次勾选：${preview.selectedCount}`,
+        `可新增：${preview.willAddCount}`,
+        `已存在：${preview.existsCount}`,
+        `上游缺失：${preview.missingCount}`
       ]
       if (preview.missingSample?.length) {
-        html.push(`缺失示例：${preview.missingSample.slice(0, 8).join('、')}`)
+        previewLines.push(`缺失示例：${preview.missingSample.slice(0, 8).join('、')}`)
       }
 
       if (preview.willAddCount <= 0) {
@@ -1017,11 +1017,10 @@
         return
       }
 
-      await ElMessageBox.confirm(html.join('<br/>'), '上架前预检', {
+      await ElMessageBox.confirm(previewLines.join('\n'), '上架前预检', {
         type: 'warning',
         confirmButtonText: '确认提交任务',
-        cancelButtonText: '取消',
-        dangerouslyUseHTMLString: true
+        cancelButtonText: '取消'
       })
 
       const task = await fetchSppzCreateTask({

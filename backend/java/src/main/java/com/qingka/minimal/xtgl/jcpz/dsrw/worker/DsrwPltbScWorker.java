@@ -19,12 +19,14 @@ public class DsrwPltbScWorker {
   private static final String RWMC = "批量同步";
   private static final String RWLX = "pltb";
 
+  private static final String STATUS_WAIT_UPDATE = "\u5f85\u66f4\u65b0";
+
   private static final String SQL_CANDIDATE =
     """
     SELECT o.oid
     FROM qingka_wangke_order o
     WHERE o.dockstatus = '1'
-      AND o.status = '待更新'
+      AND o.status = ?
     ORDER BY o.oid ASC
     LIMIT ?
     """;
@@ -73,34 +75,27 @@ public class DsrwPltbScWorker {
     long rzid = 0L;
     long ts0 = System.currentTimeMillis();
     try {
-      rzid = dsrwYwService.createRz(RWBM, RWMC, RWLX, triggerType);
+      int refillTrigger = dsrwYwService.getQueueRefillTrigger(
+        CFG_RWBM,
+        DsrwRedisConstants.QUEUE_REFILL_TRIGGER_DEFAULT
+      );
       int currentLen = safeLen(DsrwRedisConstants.PLTB_DUILIE_KEY);
-      if (currentLen >= DsrwRedisConstants.QUEUE_MIN_THRESHOLD) {
-        String msg = "队列达到触发阈值，跳过补货，当前队列：" + currentLen;
-        dsrwYwService.addRzmx(rzid, RWBM, null, "skipped", "summary", msg, null);
-        dsrwYwService.finishRz(rzid, "skipped", 0, 0, 0, System.currentTimeMillis() - ts0, msg);
-        return true;
+      if (currentLen >= refillTrigger) {
+        return force;
       }
 
       int need = Math.max(0, DsrwRedisConstants.QUEUE_TARGET_SIZE - currentLen);
       if (need <= 0) {
-        String msg = "队列充足，无需补货";
-        dsrwYwService.addRzmx(rzid, RWBM, null, "skipped", "summary", msg, null);
-        dsrwYwService.finishRz(rzid, "skipped", 0, 0, 0, System.currentTimeMillis() - ts0, msg);
-        return true;
+        return force;
       }
 
       int plsl = dsrwYwService.getPlsl(CFG_RWBM, 500);
       int pull = Math.min(DsrwRedisConstants.FETCH_LIMIT_CAP, Math.max(need * 2, plsl));
-      List<Integer> oids = jdbcTemplate.queryForList(SQL_CANDIDATE, Integer.class, pull);
+      List<Integer> oids = jdbcTemplate.queryForList(SQL_CANDIDATE, Integer.class, STATUS_WAIT_UPDATE, pull);
 
       int enqueued = 0;
       for (Integer oid : oids) {
-        if (oid == null) {
-          continue;
-        }
-        if (enqueued >= need) {
-          dsrwYwService.addRzmx(rzid, RWBM, oid, "skipped", "sync", "本轮已达到补货上限，未入队", null);
+        if (oid == null || enqueued >= need) {
           continue;
         }
         String oidStr = String.valueOf(oid);
@@ -108,12 +103,14 @@ public class DsrwPltbScWorker {
         if (added != null && added > 0) {
           redisTemplate.opsForList().leftPush(DsrwRedisConstants.PLTB_DUILIE_KEY, oidStr);
           enqueued++;
-          dsrwYwService.addRzmx(rzid, RWBM, oid, "success", "sync", "订单已入队，等待批量同步", null);
-        } else {
-          dsrwYwService.addRzmx(rzid, RWBM, oid, "skipped", "sync", "订单已在队列中，跳过入队", null);
         }
       }
 
+      if (enqueued <= 0) {
+        return force;
+      }
+
+      rzid = dsrwYwService.createRz(RWBM, RWMC, RWLX, triggerType);
       String msg = "扫描候选：" + oids.size() + " 条，成功入队：" + enqueued + " 条，当前队列：" + safeLen(DsrwRedisConstants.PLTB_DUILIE_KEY);
       dsrwYwService.addRzmx(rzid, RWBM, null, "success", "summary", msg, null);
       dsrwYwService.finishRz(rzid, "success", enqueued, enqueued, 0, System.currentTimeMillis() - ts0, msg);
@@ -121,6 +118,9 @@ public class DsrwPltbScWorker {
     } catch (Exception e) {
       log.error("督赛事务 批量同步 生产者执行异常", e);
       String err = "生产者执行异常：" + e.getMessage();
+      if (rzid <= 0) {
+        rzid = dsrwYwService.createRz(RWBM, RWMC, RWLX, triggerType);
+      }
       dsrwYwService.addRzmx(rzid, RWBM, null, "failed", "summary", err, null);
       dsrwYwService.finishRz(rzid, "failed", 0, 0, 1, System.currentTimeMillis() - ts0, err);
       return true;

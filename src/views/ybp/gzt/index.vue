@@ -49,7 +49,7 @@
 
     <ElRow :gutter="20">
       <ElCol :sm="24" :md="12" :lg="12">
-        <Huodong :list="hdRows" @view="onView" />
+        <Huodong :list="hdRows" @view="onView" @more="goMore" />
       </ElCol>
       <ElCol :sm="24" :md="12" :lg="12">
         <Paihang :list="zb.top" />
@@ -77,6 +77,7 @@
 
 <script setup lang="ts">
 import { ElMessage } from 'element-plus'
+import { useRouter } from 'vue-router'
 import { useCfpzStore } from '@/store/modules/cfpz'
 import Fenlei from './modules/fenlei.vue'
 import Gaikuang from './modules/gaikuang.vue'
@@ -91,6 +92,7 @@ import { getHd, getRz, getZb, postQd, type HdRow, type RzRow, type ZbRes } from 
 defineOptions({ name: 'Gzt' })
 
 const cfpzStore = useCfpzStore()
+const router = useRouter()
 
 const makeMonthLabels = () => {
   const now = new Date()
@@ -277,6 +279,10 @@ async function doQd() {
 function onView(row: HdRow) {
   hdCur.value = row
   hdVis.value = true
+}
+
+function goMore() {
+  router.push('/grzx/hdlq')
 }
 
 onMounted(() => {

@@ -35,7 +35,7 @@
               />
             </ElFormItem>
 
-            <ElFormItem prop="vercode">
+            <ElFormItem v-if="needRegisterVercode" prop="vercode">
               <div class="w-full flex gap-2">
                 <ElInput
                   class="custom-height"
@@ -89,21 +89,32 @@
             <ElFormItem prop="agreement">
               <ElCheckbox v-model="formData.agreement">
                 {{ $t('register.agreeText') }}
-                <RouterLink style="color: var(--theme-color); text-decoration: none" to="/privacy-policy">
+                <RouterLink
+                  style="color: var(--theme-color); text-decoration: none"
+                  to="/privacy-policy"
+                >
                   {{ $t('register.privacyPolicy') }}
                 </RouterLink>
               </ElCheckbox>
             </ElFormItem>
 
             <div style="margin-top: 15px">
-              <ElButton class="w-full custom-height" type="primary" @click="register" :loading="loading" v-ripple>
+              <ElButton
+                class="w-full custom-height"
+                type="primary"
+                @click="register"
+                :loading="loading"
+                v-ripple
+              >
                 {{ $t('register.submitBtnText') }}
               </ElButton>
             </div>
 
             <div class="mt-5 text-sm text-g-600">
               <span>{{ $t('register.hasAccount') }}</span>
-              <RouterLink class="text-theme" :to="{ name: 'Login' }">{{ $t('register.toLogin') }}</RouterLink>
+              <RouterLink class="text-theme" :to="{ name: 'Login' }">{{
+                $t('register.toLogin')
+              }}</RouterLink>
             </div>
           </ElForm>
         </div>
@@ -114,6 +125,7 @@
 
 <script setup lang="ts">
   import { fetchRegister, fetchRegisterSendCode } from '@/api/auth'
+  import { useCfpzStore } from '@/store/modules/cfpz'
   import { HttpError } from '@/utils/http/error'
   import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
   import { useI18n } from 'vue-i18n'
@@ -135,6 +147,7 @@
 
   const { t, locale } = useI18n()
   const router = useRouter()
+  const cfpzStore = useCfpzStore()
   const formRef = ref<FormInstance>()
   const loading = ref(false)
   const sendCodeLoading = ref(false)
@@ -165,6 +178,24 @@
     if (sendCodeLoading.value) return t('register.sendCodeSendingText')
     if (cooldown.value > 0) return `${cooldown.value}s`
     return t('register.sendCodeBtnText')
+  })
+
+  const parseSwitch = (value: string | undefined, defaultValue: boolean) => {
+    if (value === undefined || value === null || value === '') return defaultValue
+    const normalized = String(value).trim().toLowerCase()
+    return (
+      normalized === '1' || normalized === 'true' || normalized === 'on' || normalized === 'yes'
+    )
+  }
+
+  const needRegisterVercode = computed(() =>
+    parseSwitch(cfpzStore.q('register_need_vercode', '1'), true)
+  )
+
+  watch(needRegisterVercode, (enabled) => {
+    if (enabled) return
+    formData.vercode = ''
+    clearCooldownTimer()
   })
 
   const validateUser = (_rule: unknown, value: string, callback: (error?: Error) => void) => {
@@ -217,13 +248,21 @@
       { required: true, message: t('register.rule.userRequired'), trigger: 'blur' },
       { validator: validateUser, trigger: 'blur' }
     ],
-    vercode: [{ required: true, message: t('register.rule.vercodeRequired'), trigger: 'blur' }],
+    ...(needRegisterVercode.value
+      ? {
+          vercode: [
+            { required: true, message: t('register.rule.vercodeRequired'), trigger: 'blur' }
+          ]
+        }
+      : {}),
     password: [
       { required: true, validator: validatePassword, trigger: 'blur' },
       { min: PASSWORD_MIN_LENGTH, message: t('register.rule.passwordLength'), trigger: 'blur' }
     ],
     confirmPassword: [{ required: true, validator: validateConfirmPassword, trigger: 'blur' }],
-    inviteCode: [{ required: true, message: t('register.rule.inviteCodeRequired'), trigger: 'blur' }],
+    inviteCode: [
+      { required: true, message: t('register.rule.inviteCodeRequired'), trigger: 'blur' }
+    ],
     agreement: [{ validator: validateAgreement, trigger: 'change' }]
   }))
 
@@ -258,6 +297,9 @@
   }
 
   const handleSendCode = async () => {
+    if (!needRegisterVercode.value) {
+      return
+    }
     const qq = parseQq(formData.user)
     if (!qq) {
       ElMessage.error(t('register.rule.userInvalid'))
@@ -304,7 +346,7 @@
           user: qq,
           pass: formData.password,
           yqm: formData.inviteCode,
-          vercode: formData.vercode
+          vercode: needRegisterVercode.value ? formData.vercode : ''
         },
         {
           showErrorMessage: false
@@ -330,4 +372,3 @@
 <style scoped>
   @import '../login/style.css';
 </style>
-

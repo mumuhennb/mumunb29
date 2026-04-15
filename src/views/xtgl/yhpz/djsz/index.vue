@@ -229,13 +229,13 @@
 
   const pagination = reactive({
     current: 1,
-    size: 25,
+    size: 10,
     total: 0
   })
 
   const paginationOptions = {
     pageSizes: [10, 25, 50, 100],
-    align: 'right' as const
+    align: 'center' as const
   }
 
   const columnChecks = ref<ColumnOption<DjszLevelItem>[]>([

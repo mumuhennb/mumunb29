@@ -18,12 +18,15 @@ public class DsrwTjddScWorker {
   private static final String RWMC = "提交订单";
   private static final String RWLX = "tjdd";
 
+  private static final String STATUS_CANCELLED = "\u5df2\u53d6\u6d88";
+  private static final String STATUS_REFUNDED = "\u5df2\u9000\u6b3e";
+
   private static final String SQL_RESET_FAILED =
     """
     UPDATE qingka_wangke_order
     SET dockstatus = '0'
     WHERE dockstatus = '2'
-      AND status NOT IN ('已取消','已退款')
+      AND status NOT IN (?, ?)
     """;
 
   private static final String SQL_CANDIDATE =
@@ -31,7 +34,7 @@ public class DsrwTjddScWorker {
     SELECT oid
     FROM qingka_wangke_order
     WHERE dockstatus = '0'
-      AND status NOT IN ('已取消','已退款')
+      AND status NOT IN (?, ?)
     ORDER BY oid ASC
     LIMIT ?
     """;
@@ -83,26 +86,29 @@ public class DsrwTjddScWorker {
     long rzid = 0L;
     long ts0 = System.currentTimeMillis();
     try {
-      rzid = dsrwYwService.createRz(RWBM, RWMC, RWLX, triggerType);
+      int refillTrigger = dsrwYwService.getQueueRefillTrigger(
+        RWBM,
+        DsrwRedisConstants.QUEUE_REFILL_TRIGGER_DEFAULT
+      );
       int currentLen = safeLen(DsrwRedisConstants.TJDD_DUILIE_KEY);
-      if (currentLen >= DsrwRedisConstants.QUEUE_MIN_THRESHOLD) {
-        String msg = "队列达到触发阈值，跳过补货，当前队列：" + currentLen;
-        dsrwYwService.addRzmx(rzid, RWBM, null, "skipped", "summary", msg, null);
-        dsrwYwService.finishRz(rzid, "skipped", 0, 0, 0, System.currentTimeMillis() - ts0, msg);
-        return true;
+      if (currentLen >= refillTrigger) {
+        return force;
       }
 
       int need = Math.max(0, DsrwRedisConstants.QUEUE_TARGET_SIZE - currentLen);
       if (need <= 0) {
-        String msg = "队列充足，无需补货";
-        dsrwYwService.addRzmx(rzid, RWBM, null, "skipped", "summary", msg, null);
-        dsrwYwService.finishRz(rzid, "skipped", 0, 0, 0, System.currentTimeMillis() - ts0, msg);
-        return true;
+        return force;
       }
 
       int plsl = dsrwYwService.getPlsl(RWBM, 200);
       int pull = Math.min(DsrwRedisConstants.FETCH_LIMIT_CAP, Math.max(need * 2, plsl));
-      List<Integer> oids = jdbcTemplate.queryForList(SQL_CANDIDATE, Integer.class, pull);
+      List<Integer> oids = jdbcTemplate.queryForList(
+        SQL_CANDIDATE,
+        Integer.class,
+        STATUS_CANCELLED,
+        STATUS_REFUNDED,
+        pull
+      );
 
       int enqueued = 0;
       for (Integer oid : oids) {
@@ -117,6 +123,11 @@ public class DsrwTjddScWorker {
         }
       }
 
+      if (enqueued <= 0) {
+        return force;
+      }
+
+      rzid = dsrwYwService.createRz(RWBM, RWMC, RWLX, triggerType);
       String msg = "扫描候选：" + oids.size() + " 条，成功入队：" + enqueued + " 条，当前队列：" + safeLen(DsrwRedisConstants.TJDD_DUILIE_KEY);
       dsrwYwService.addRzmx(rzid, RWBM, null, "success", "summary", msg, null);
       dsrwYwService.finishRz(rzid, "success", enqueued, enqueued, 0, System.currentTimeMillis() - ts0, msg);
@@ -124,6 +135,9 @@ public class DsrwTjddScWorker {
     } catch (Exception e) {
       log.error("督赛事务 提交订单 生产者执行异常", e);
       String err = "生产者执行异常：" + e.getMessage();
+      if (rzid <= 0) {
+        rzid = dsrwYwService.createRz(RWBM, RWMC, RWLX, triggerType);
+      }
       dsrwYwService.addRzmx(rzid, RWBM, null, "failed", "summary", err, null);
       dsrwYwService.finishRz(rzid, "failed", 0, 0, 1, System.currentTimeMillis() - ts0, err);
       return true;
@@ -138,7 +152,7 @@ public class DsrwTjddScWorker {
     }
     lastResetAt.set(nowMs);
     try {
-      int changed = jdbcTemplate.update(SQL_RESET_FAILED);
+      int changed = jdbcTemplate.update(SQL_RESET_FAILED, STATUS_CANCELLED, STATUS_REFUNDED);
       if (changed > 0) {
         log.info("督赛事务 提交订单 失败重置完成，影响订单数={}", changed);
       }

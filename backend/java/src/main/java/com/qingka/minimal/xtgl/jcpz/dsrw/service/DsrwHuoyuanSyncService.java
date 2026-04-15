@@ -5,4 +5,6 @@ import java.util.Map;
 
 public interface DsrwHuoyuanSyncService {
   Map<String, Object> syncByConfig(Integer currentUid, List<Integer> ids);
+
+  Map<String, Object> syncByConfigAsSystem(List<Integer> ids);
 }

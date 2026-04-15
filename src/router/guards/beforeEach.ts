@@ -3,9 +3,15 @@ import { nextTick } from 'vue'
 import NProgress from 'nprogress'
 
 import { fetchGetUserInfo } from '@/api/auth'
+import { fetchInstallStatus } from '@/api/install'
 import { fetchGetCfpz, fetchGetPublicBranding } from '@/api/xtpz/cfpzapi'
 import { useCommon } from '@/hooks/core/useCommon'
-import { IframeRouteManager, MenuProcessor, RoutePermissionValidator, RouteRegistry } from '@/router/core'
+import {
+  IframeRouteManager,
+  MenuProcessor,
+  RoutePermissionValidator,
+  RouteRegistry
+} from '@/router/core'
 import { staticRoutes } from '@/router/routes/staticRoutes'
 import { RoutesAlias } from '@/router/routesAlias'
 import { useCfpzStore } from '@/store/modules/cfpz'
@@ -24,6 +30,8 @@ const menuProcessor = new MenuProcessor()
 let pendingLoading = false
 let publicBrandingLoaded = false
 let publicBrandingPromise: Promise<void> | null = null
+let installStatusPromise: Promise<boolean> | null = null
+let installRequired = false
 
 export function getPendingLoading(): boolean {
   return pendingLoading
@@ -37,7 +45,11 @@ export function setupBeforeEachGuard(router: Router): void {
   routeRegistry = new RouteRegistry(router)
 
   router.beforeEach(
-    async (to: RouteLocationNormalized, from: RouteLocationNormalized, next: NavigationGuardNext) => {
+    async (
+      to: RouteLocationNormalized,
+      from: RouteLocationNormalized,
+      next: NavigationGuardNext
+    ) => {
       try {
         await handleRouteGuard(to, from, next, router)
       } catch (error) {
@@ -76,6 +88,10 @@ async function handleRouteGuard(
   // Public branding is an optional enhancement; never block route navigation for it.
   void ensurePublicBrandingSafe()
 
+  if (!(await handleInstallStatus(to, userStore, next))) {
+    return
+  }
+
   if (!handleLoginStatus(to, userStore, next)) {
     return
   }
@@ -104,6 +120,15 @@ function handleLoginStatus(
   userStore: ReturnType<typeof useUserStore>,
   next: NavigationGuardNext
 ): boolean {
+  if (userStore.isLogin && to.path === RoutesAlias.Login) {
+    const { homePath } = useCommon()
+    next({
+      path: homePath.value || '/',
+      replace: true
+    })
+    return false
+  }
+
   if (userStore.isLogin || to.path === RoutesAlias.Login || isStaticRoute(to.path)) {
     return true
   }
@@ -114,6 +139,56 @@ function handleLoginStatus(
     query: { redirect: to.fullPath }
   })
   return false
+}
+
+async function handleInstallStatus(
+  to: RouteLocationNormalized,
+  userStore: ReturnType<typeof useUserStore>,
+  next: NavigationGuardNext
+): Promise<boolean> {
+  const installed = await ensureInstallStatus()
+
+  if (!installed && to.path !== '/install') {
+    next({
+      path: '/install',
+      query: { redirect: to.fullPath },
+      replace: true
+    })
+    return false
+  }
+
+  if (installed && to.path === '/install') {
+    if (userStore.isLogin) {
+      const { homePath } = useCommon()
+      next({ path: homePath.value || '/', replace: true })
+    } else {
+      next({ path: RoutesAlias.Login, replace: true })
+    }
+    return false
+  }
+
+  return true
+}
+
+async function ensureInstallStatus(): Promise<boolean> {
+  // Always re-check so dist/install lock-file changes can take effect immediately.
+  if (installStatusPromise) {
+    return installStatusPromise
+  }
+  installStatusPromise = (async () => {
+    try {
+      const data = await fetchInstallStatus()
+      installRequired = !(data?.installed === true)
+      return !installRequired
+    } catch (error) {
+      console.warn('[RouteGuard] Failed to load install status, skip install redirect.', error)
+      installRequired = false
+      return true
+    } finally {
+      installStatusPromise = null
+    }
+  })()
+  return installStatusPromise
 }
 
 function isStaticRoute(path: string): boolean {
@@ -263,6 +338,15 @@ async function ensurePublicBrandingSafe(): Promise<void> {
         if (typeof data.sitename === 'string') brandMap.sitename = data.sitename
         if (typeof data.logo === 'string') brandMap.logo = data.logo
         if (typeof data.ico === 'string') brandMap.ico = data.ico
+        if (typeof data.register_need_vercode === 'string') {
+          brandMap.register_need_vercode = data.register_need_vercode
+        }
+        if (typeof data.login_slider_verify_enabled === 'string') {
+          brandMap.login_slider_verify_enabled = data.login_slider_verify_enabled
+        }
+        if (typeof data.login_digit_verify_enabled === 'string') {
+          brandMap.login_digit_verify_enabled = data.login_digit_verify_enabled
+        }
         useCfpzStore().patchMap(brandMap)
         publicBrandingLoaded = true
       }
@@ -301,7 +385,11 @@ function handleRootPathRedirect(to: RouteLocationNormalized, next: NavigationGua
   return false
 }
 
-function resolveTargetPathAfterRegister(router: Router, targetPath: string, fallbackPath: string): string {
+function resolveTargetPathAfterRegister(
+  router: Router,
+  targetPath: string,
+  fallbackPath: string
+): string {
   const resolvedTarget = router.resolve(targetPath)
   const targetIsOnly404 =
     resolvedTarget.matched.length === 1 && resolvedTarget.matched[0]?.name === 'Exception404'

@@ -40,6 +40,8 @@ public interface DdlbService {
 
   Map<String, Object> zhsLog(Integer currentUid, Integer oid);
 
+  Map<String, Object> yjyStudyLog(Integer currentUid, Integer oid);
+
   Map<String, Object> submitTicket(Integer currentUid, Map<String, Object> payload);
 
   Map<String, Object> getProjectOptions(Integer currentUid, Integer oid);

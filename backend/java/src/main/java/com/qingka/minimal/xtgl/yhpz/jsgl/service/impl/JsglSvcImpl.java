@@ -305,10 +305,6 @@ public class JsglSvcImpl implements JsglSvc {
       throw new JsglBizEx(Code.UNAUTHORIZED, "unauthorized");
     }
 
-    if (Integer.valueOf(1).equals(uid)) {
-      return;
-    }
-
     List<String> roleKeys = jsglMap.findRoleKeysByUid(uid);
     if (roleKeys != null) {
       for (String roleKey : roleKeys) {

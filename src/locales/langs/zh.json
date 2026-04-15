@@ -167,6 +167,11 @@
     },
     "sliderText": "按住滑块拖动",
     "sliderSuccessText": "验证成功",
+    "captcha": {
+      "refreshTitle": "刷新验证码",
+      "clickRefreshTitle": "点击刷新验证码",
+      "alt": "验证码图片"
+    },
     "rememberPwd": "记住密码",
     "forgetPwd": "忘记密码",
     "btnText": "登录",
@@ -175,6 +180,11 @@
     "success": {
       "title": "登录成功",
       "message": "欢迎回来"
+    },
+    "msg": {
+      "captchaLoadFailed": "验证码加载失败",
+      "captchaRefreshed": "验证码已刷新，请重新输入",
+      "loginFailedNoToken": "登录失败，请稍后重试"
     }
   },
   "forgetPassword": {
@@ -205,7 +215,14 @@
     },
     "sendCodeBtnText": "发送验证码",
     "sendCodeSendingText": "发送中...",
-    "sendCodeRetryText": "重新发送"
+    "sendCodeRetryText": "重新发送",
+    "passwordStrength": {
+      "title": "密码强度",
+      "empty": "未输入",
+      "weak": "弱",
+      "medium": "中",
+      "strong": "强"
+    }
   },
   "register": {
     "title": "创建账号",
